@@ -1,13 +1,22 @@
 /** Held keys (by physical code, so WASD works on JIS keyboards and with the IME on). */
 export const keys = new Set<string>();
 
+/** Keys held through a moment when the controls were held (Boo's room-entry clue): ignored until released. */
+const stale = new Set<string>();
+
+/** Everything held right now stops counting for movement until it is let go and pressed again. */
+export function ignoreHeldKeys() {
+  for (const k of keys) stale.add(k);
+}
+
 export function keyboardMove(): { x: number; y: number } {
   let x = 0;
   let y = 0;
-  if (keys.has("KeyW") || keys.has("ArrowUp")) y += 1;
-  if (keys.has("KeyS") || keys.has("ArrowDown")) y -= 1;
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) x -= 1;
-  if (keys.has("KeyD") || keys.has("ArrowRight")) x += 1;
+  const on = (code: string) => keys.has(code) && !stale.has(code);
+  if (on("KeyW") || on("ArrowUp")) y += 1;
+  if (on("KeyS") || on("ArrowDown")) y -= 1;
+  if (on("KeyA") || on("ArrowLeft")) x -= 1;
+  if (on("KeyD") || on("ArrowRight")) x += 1;
   return { x, y };
 }
 
@@ -27,8 +36,12 @@ export function installKeyboard(onPress: (code: string, e: KeyboardEvent) => voi
   };
   const up = (e: KeyboardEvent) => {
     keys.delete(e.code);
+    stale.delete(e.code);
   };
-  const blur = () => keys.clear();
+  const blur = () => {
+    keys.clear();
+    stale.clear();
+  };
   window.addEventListener("keydown", down);
   window.addEventListener("keyup", up);
   window.addEventListener("blur", blur);

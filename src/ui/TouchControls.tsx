@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useGame } from "../game/store";
 import { director } from "../game/director";
 import { rt } from "../game/runtime";
@@ -11,6 +11,15 @@ function Joystick() {
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const pointer = useRef<number | null>(null);
   const origin = useRef({ x: 0, y: 0 });
+  // Hidden mid-touch (Boo is speaking, a close-up): the finger's last push must not keep walking later.
+  useEffect(
+    () => () => {
+      rt.joy.x = 0;
+      rt.joy.y = 0;
+      rt.joy.active = false;
+    },
+    []
+  );
 
   const update = (e: React.PointerEvent) => {
     let dx = e.clientX - origin.current.x;

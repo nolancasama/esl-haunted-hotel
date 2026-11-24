@@ -54,6 +54,17 @@ async function ready(page: Page, encounter = 0) {
   return errors;
 }
 
+/**
+ * Walk into the current ghost's room once and wait out Boo's room-entry clue (the controls are
+ * held until it ends), so the tap under test is not dropped by that hold.
+ */
+async function introduceRoom(page: Page, x: number, z: number) {
+  await hook(page, "teleport", x, z, 0);
+  const flag = (v: boolean) => page.waitForFunction((want) => (window as unknown as { __hh: { state(): { held: boolean } } }).__hh.state().held === want, v, { timeout: 60_000 });
+  await flag(true);
+  await flag(false);
+}
+
 /** A fixed high shot makes the chosen floor/furniture visible without changing movement. */
 async function shot(page: Page, x: number, z: number, floor = 0, height = 15) {
   const pos = { x, y: floor * 2.8 + height, z: z + 6 };
@@ -112,6 +123,7 @@ test("empty floor mouse/touch taps walk continuously and a new tap replaces the 
 
 test("one far furniture tap walks through its doorway and opens search automatically", async ({ page }) => {
   const errors = await ready(page);
+  await introduceRoom(page, -4, -4.6);
   await hook(page, "teleport", -4, -1.8, 0);
   await shot(page, -4.5, -5.7, 0, 19);
   const bed = await hook<{ x: number; y: number; z: number }>(page, "objectInfo", "bedroom.bed");
@@ -128,6 +140,7 @@ test("one far furniture tap walks through its doorway and opens search automatic
 
 test("a floor destination across dining furniture walks around its footprint", async ({ page }) => {
   const errors = await ready(page, 1);
+  await introduceRoom(page, 4, -4.6);
   await hook(page, "teleport", 1.7, -7.6, 0);
   await shot(page, 4, -7.6);
   const table = await hook<{ rect: { x0: number; x1: number; z0: number; z1: number } }>(page, "objectInfo", "dining.table");
@@ -258,6 +271,7 @@ test("skip/settings UI and close-up question-mark taps still work without issuin
   await page.getByTestId("settings-close").click();
   expect(distance(before.player, (await tapState(page)).player)).toBeLessThan(0.05);
   expect((await tapState(page)).player.destination).toBeNull();
+  await introduceRoom(page, -4, -4.6);
   await hook(page, "goTo", "bedroom.bed");
   await shot(page, -5.8, -9, 0, 12);
   const bed = await hook<{ x: number; y: number; z: number }>(page, "objectInfo", "bedroom.bed");

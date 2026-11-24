@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { rt } from "../game/runtime";
 import { getGame } from "../game/store";
 import { automaticView } from "./automaticCamera";
+import { lookAroundPose } from "../game/logic/lookAround";
 
 /** The live camera, for projecting markers to the screen (keyboard navigation). */
 export const cameraRef: { current: THREE.PerspectiveCamera | null } = { current: null };
@@ -67,6 +68,11 @@ export function CameraRig() {
       const cz = -7.5;
       want.current.set(cx + Math.sin(t) * 6.4, 4.4, cz + Math.cos(t) * 6.4);
       wantLook.current.set(cx, 0.7, cz);
+    } else if (c.mode === "shot" && c.look) {
+      // The first room's look-around: at the player's eyes, turning on the spot.
+      const pose = lookAroundPose(c.look, rt.time);
+      want.current.set(pose.pos.x, pose.pos.y, pose.pos.z);
+      wantLook.current.set(pose.target.x, pose.target.y, pose.target.z);
     } else if (c.mode === "follow" || !c.shot) {
       const tx = rt.player.x;
       const tz = rt.player.z;

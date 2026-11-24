@@ -41,6 +41,9 @@ import { findPath, type NavPoint } from "./world/nav";
 import { beaconSpot, withinBeacon } from "./beacon";
 import { EXIT_END_X, EXIT_START, EXIT_YAW } from "./logic/exitTrack";
 import { cameraRef } from "../scene/CameraRig";
+import { automaticView } from "../scene/automaticCamera";
+import { ignoreHeldKeys } from "../input/keyboard";
+import { EYE_HEIGHT, makeLookAround } from "./logic/lookAround";
 import { bubbles, sparkle } from "../scene/Effects";
 import * as THREE from "three";
 
@@ -464,6 +467,7 @@ async function giveClue(kind: "first" | "entry" | "moved" | "next" | "repeat") {
 function enterExplore() {
   rt.camera.mode = "follow";
   rt.camera.shot = null;
+  rt.camera.look = null;
   rt.player.frozen = false;
   rt.player.stepTo = null;
   setGame({ phase: "explore", searchId: null, selectedSpot: null });
@@ -735,17 +739,161 @@ function faceIntoRoom(room: RoomId) {
   rt.camera.yawTarget = target;
 }
 
+/** A room's door, which way is in (+1/-1 across the door line) and the heading straight in. */
+function doorway(room: RoomId) {
+  const id = ROOM_DOOR[room];
+  const d = DOORS.find((door) => door.id === id);
+  if (!d) return null;
+  const b = ROOMS[room].bounds;
+  const sign = Math.sign((d.axis === "x" ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2) - d.at) || 1;
+  const into = d.axis === "x" ? (sign > 0 ? 0 : Math.PI) : sign > 0 ? Math.PI / 2 : -Math.PI / 2;
+  return { d, sign, into };
+}
+
+/**
+ * A short scripted step to just inside the door, facing into the room, so nobody is held
+ * standing in the doorway. `latch`: stand this far from the door's middle towards its latch side,
+ * clear of the open leaf (the look-around's framing); otherwise keep the player's own line.
+ * Players already well inside stay where they are. Returns the point they will stand on.
+ */
+function stepInside(room: RoomId, depth: number, latch: number | null): { x: number; z: number } {
+  const p = rt.player;
+  const w = doorway(room);
+  if (!w) return { x: p.x, z: p.z };
+  const { d, sign, into } = w;
+  const along = d.axis === "x" ? p.x : p.z;
+  const inside = ((d.axis === "x" ? p.z : p.x) - d.at) * sign;
+  if (inside > depth + 1.2) return { x: p.x, z: p.z };
+  // Doors hang from `from` and swing into the room, so the latch side is towards `to`.
+  const lateral = latch !== null ? (d.from + d.to) / 2 + latch : Math.min(d.to - 0.35, Math.max(d.from + 0.35, along));
+  const deep = d.at + sign * Math.max(inside, depth);
+  const want = d.axis === "x" ? { x: lateral, z: deep } : { x: deep, z: lateral };
+  const safe = resolveCollisions(want.x, want.z, isOpen, collidersFor(p.floor, false));
+  p.stepTo = { x: safe.x, z: safe.z, face: { x: safe.x + Math.sin(into) * 3, z: safe.z + Math.cos(into) * 3 } };
+  return { x: safe.x, z: safe.z };
+}
+
+/**
+ * Room entry (story): the controls are held while Boo asks "Where is the ghost?" and gives the
+ * clue, so the English is heard before anyone runs off. Walking, taps, furniture, E/R, the
+ * joystick and queued paths all stop (phase "busy"); keys still held when it ends count only
+ * after they are let go. A watchdog lets go after HOLD_MAX_MS whatever happens, so nobody can
+ * be left stuck (speech that never ends, a lost promise).
+ */
+const HOLD_MAX_MS = 30000;
+let held = 0;
+let holdId = 0;
+/** The first room's look-around plays once per playthrough. */
+let roomLookShown = false;
+
+function holdControls(): number {
+  busy = true;
+  const p = rt.player;
+  p.walkTo = null;
+  p.frozen = true;
+  rt.destination.visible = false;
+  rt.move.x = rt.move.y = 0;
+  rt.joy.x = rt.joy.y = 0;
+  rt.joy.active = false;
+  rt.camera.inputLock = null;
+  setGame({ phase: "busy", focusId: null, searchId: null, selectedSpot: null });
+  const token = ++holdId;
+  held = token;
+  const g = gen;
+  window.setTimeout(() => {
+    if (held === token && g === gen) releaseControls(token);
+  }, HOLD_MAX_MS);
+  return token;
+}
+
+function releaseControls(token: number) {
+  if (held !== token) return;
+  held = 0;
+  ignoreHeldKeys();
+  busy = false;
+  enterExplore();
+}
+
+/** Forget a hold without touching the phase (a new sequence owns it now). */
+function dropHold() {
+  held = 0;
+  rt.camera.look = null;
+}
+
+/**
+ * The first ghost's room: the camera comes down to the player's eyes just inside the door and
+ * looks slowly from left to right (an even turn, no pause on any hiding place) while Sleepy
+ * snores and Boo asks "Where is the ghost?". Then it rises back to the room's usual view, and
+ * Boo gives the clue with the whole room in sight.
+ */
+async function lookAroundTheRoom(room: RoomId, ghost: GhostId, token: number) {
+  const p = rt.player;
+  const w = doorway(room)!;
+  // 1.7 m in and towards the latch: the open door leaf (1.6 m, hung on the other side) stays out of the turn.
+  const stand = stepInside(room, 1.7, 0.4);
+  const BLEND = 1.2;
+  const TURN = 3.8;
+  const look = makeLookAround({ x: stand.x, y: p.y + EYE_HEIGHT, z: stand.z }, w.into, rt.time + BLEND * pace, TURN * pace);
+  rt.camera.look = look;
+  rt.camera.shot = null;
+  rt.camera.mode = "shot";
+  await entryCue(ghost);
+  applyHelp();
+  await say(QUESTION);
+  // The turn runs on the render clock; real time caps the wait (a slow or hidden tab).
+  await waitUntil(() => rt.time >= look.t0 + look.dur, (BLEND + TURN) * pace * 2000 + 3000);
+  if (held !== token) return;
+  // Back up to the room's own exploration view, matched exactly so the hand-over is seamless.
+  const view = automaticView(p.x, p.z, p.floor, p.stairs);
+  const c = rt.camera;
+  c.yaw = view.yaw;
+  c.pitch = view.pitch;
+  c.dist = view.distance;
+  c.yawTarget = null;
+  const horiz = view.distance * Math.cos(view.pitch);
+  const chest = { x: p.x, y: p.y + 0.85, z: p.z };
+  c.look = null;
+  c.shot = {
+    pos: { x: chest.x + Math.sin(view.yaw) * horiz, y: chest.y + view.distance * Math.sin(view.pitch), z: chest.z + Math.cos(view.yaw) * horiz },
+    target: chest,
+    keepPlayer: true,
+    hideNear: 3.2
+  };
+  await sleep(1100);
+  if (held !== token) return;
+  c.mode = "follow";
+  c.shot = null;
+  await sayClue();
+  touchActivity();
+}
+
 async function startEncounter() {
   awaitingEntry = false;
   rt.beaconEntry.introductions++;
   rt.beaconDoor = null;
   const hint = getGame().hint;
   if (hint === "goDoor" || hint === "goStairs") showHint(null);
-  const enc = currentEncounter(hunt());
-  faceIntoRoom(enc.room);
+  const s = hunt();
+  const enc = currentEncounter(s);
   nextAmbient = rt.time + 10;
-  await entryCue(enc.ghost);
-  await giveClue("entry");
+  const g = gen;
+  const token = holdControls();
+  try {
+    if (!roomLookShown && s.index === 0 && enc.room === "bedroom" && doorway(enc.room)) {
+      roomLookShown = true;
+      await lookAroundTheRoom(enc.room, enc.ghost, token);
+    } else {
+      stepInside(enc.room, 0.8, null);
+      faceIntoRoom(enc.room);
+      await entryCue(enc.ghost);
+      await giveClue("entry");
+    }
+  } finally {
+    if (held === token) {
+      if (g === gen) releaseControls(token);
+      else dropHold();
+    }
+  }
 }
 
 // ----------------------------------------------------------------- search
@@ -1711,6 +1859,7 @@ function planFor(mode: Mode, scope: Scope, hard = false): Encounter[] {
 
 function stopStory() {
   gen++;
+  dropHold();
   upstairsArrivalShown = false;
   busy = false;
   awaitingEntry = false;
@@ -1753,6 +1902,8 @@ export const director = {
     fanHinted = false;
     stopListening?.();
     resetRuntime();
+    dropHold();
+    roomLookShown = false;
     upstairsArrivalShown = false;
     if (fixedSeed !== null) rng = mulberry32(fixedSeed);
     if (mode === "practice") scope = "ch1";
@@ -2079,7 +2230,7 @@ export const director = {
 
   /** Read-only view for the e2e hook. */
   debug() {
-    return { busy, awaitingEntry, outroWalk, cutscene };
+    return { busy, awaitingEntry, outroWalk, cutscene, held: held !== 0, roomLookShown, lookAround: rt.camera.look ? { ...rt.camera.look } : null };
   },
 
   /**
@@ -2090,6 +2241,7 @@ export const director = {
     const g = getGame();
     if (!g.hunt) return;
     gen++;
+    dropHold();
     busy = false;
     pendingNext = null;
     cutscene = null;

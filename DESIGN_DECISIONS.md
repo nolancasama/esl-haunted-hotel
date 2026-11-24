@@ -1,6 +1,48 @@
 # Design Decisions
 
-## 2026-11-09 — Hard Story: the ghost could be in any room
+## 2026-11-24 — Room entry: held still for Boo's clue; the first room's look-around
+
+The user's plan, with Claude's changes marked **(changed)** or **(added)**.
+
+- **(changed, reverses 2026-10-12 "Students can search while Boo is still reading the
+  clue") Controls are held during the room-entry clue.** From walking into a ghost's room
+  until Boo has asked "Where is the ghost?" and given the clue, the story is in phase
+  `busy`: no walking (keys, joystick, taps), no furniture, no E/R, queued paths cancelled.
+  The old complaint was that E was *silently* ignored; now the joystick and search button
+  disappear and the subtitle/clue card show why. Inputs are dropped, never queued; keys
+  still held when it ends count only after they are released (`ignoreHeldKeys`), and the
+  joystick clears its input if it is hidden mid-touch.
+- **Completion follows the speech promises**, which already end on `onend`, `onerror`,
+  a per-line watchdog (Chromebooks that drop `onend`) or a length estimate (no speech
+  synthesis). **(added)** A 30 s watchdog lets go whatever happens. Music and ambience
+  already duck under Boo's voice; the ghost's in-room mischief waits (`busy`).
+- **Where it applies:** Normal Story and Replay room entries (every ghost's first entry).
+  Not on revisits or "Listen again". **Hard Story and Practice are unchanged**: they never
+  had a room-entry clue (their clue comes as the encounter starts, already in `busy`).
+- **(added) A short step just inside the door** (0.8 m) when the hold starts, so nobody is
+  frozen straddling the threshold. Players already well inside stay put.
+- **The first room's look-around** (bedroom, first encounter, once per playthrough,
+  `roomLookShown` reset by `startGame`): the camera comes down into the player's eyes
+  (1.2 s blend), turns left → right on the spot (±0.85 rad, 3.8 s, ease in/out, no pause
+  on anything), then rises back to the room's own camera (1.1 s) before the clue.
+  Sleepy's snore and "Where is the ghost?" play during the turn; **(changed)** the answer
+  "It's under the bed." comes after the camera is back, so it lands with the whole room in
+  view and the clue card up. Pure maths in `logic/lookAround.ts`.
+- **(changed) Standing point 1.7 m in and 0.4 m to the latch side**, not "just inside":
+  the bedroom door hangs on its west jamb and opens 100° into the room, and from 0.9 m its
+  leaf filled half the screen at the start of the turn. A narrow edge of it can still show
+  at the far left on 844x390; accepted (phones are the fallback).
+- **No ceiling, so the pitch is -0.24 rad**: the top of the picture stays below the far
+  walls at 16:9 and 2.2:1 (`lookAround.test.ts`). The player fades out as the camera starts
+  down (`rt.camera.look`) and stays hidden on the way up until the camera is 3.2 m away
+  (`CameraShot.hideNear`); Boo steps out of view as in every scripted shot.
+- **Not deliberately revealing:** the hidden ghost is not drawn at all; the turn is even.
+  The bed's existing under-furniture shadow reads as a dark patch from eye level; it is the
+  same shadow every view has, so it was left alone.
+- Rejected: an orbit or dolly through the room (the plan asks for the player's view);
+  speaking the whole question and answer during the turn (the clue is clearer in the room
+  view); fixed timers for the hold (speech-driven with fallbacks instead).
+
 
 The user's plan, with Claude's changes marked **(changed)** or **(added)**.
 
@@ -638,6 +680,7 @@ counts recompiles shaders on Chromebooks.
   includes the flattened hat height, so nothing pokes through a bed or desk.
 - **Students can search while Boo is still reading the clue.** Entering a room
   no longer locks the controls (E was silently ignored for the first seconds).
+  **Superseded 2026-11-24:** the controls are held, visibly, until the clue is spoken.
 - **Hints vs. toasts.** The standing hint (go to the open door, walk out) and
   short messages (locked, microphone blocked) are separate, so a short message
   never erases the standing hint.

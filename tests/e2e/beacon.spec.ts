@@ -45,7 +45,8 @@ async function settledEntry(page: Page, starts: number, introductions: number) {
   }, null, { timeout: 90_000 });
   const s = await read(page);
   expect(s.player.x).toBeCloseTo(-4, 0);
-  expect(s.player.z).toBeGreaterThan(-5.4);
+  // The beacon walks ~1 m in; the bedroom's first entry then steps on to its look-around spot (1.7 m in).
+  expect(s.player.z).toBeGreaterThan(-6.0);
   expect(s.beaconStarts).toBe(starts + 1);
   expect(s.roomIntroductions).toBe(introductions + 1);
   expect(s.clue?.text).toBeTruthy();

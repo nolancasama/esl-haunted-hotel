@@ -1,5 +1,6 @@
 import type { Floor, GhostId, Vec3 } from "./types";
 import type { NavPoint } from "./world/nav";
+import type { LookAround } from "./logic/lookAround";
 
 export interface WalkPath extends NavPoint {
   auto?: { dirX: number; dirZ: number; ramp?: boolean };
@@ -43,6 +44,8 @@ export interface CameraShot {
   target: Vec3;
   /** The player is the subject of this shot: never fade them out for standing in the way. */
   keepPlayer?: boolean;
+  /** Keep the player hidden while the camera is closer than this to their head (rising out of their eyes). */
+  hideNear?: number;
 }
 
 /** A harmless shake, wobble or rock of one object (Sneaky's rattles, Bouncy's toys, the chandelier). */
@@ -101,6 +104,8 @@ export const rt = {
     dist: 7.4,
     mode: "follow" as "follow" | "search" | "shot",
     shot: null as CameraShot | null,
+    /** The first room's look-around from the player's eyes (with mode "shot"; wins over `shot`). */
+    look: null as LookAround | null,
     /** Jump to the wanted pose next frame (scene cuts). */
     snap: false,
     /** A gentle automatic turn (entering a ghost's room); dragging cancels it. */
@@ -174,6 +179,7 @@ export function resetRuntime() {
   rt.attention = null;
   rt.camera.mode = "follow";
   rt.camera.shot = null;
+  rt.camera.look = null;
   rt.camera.shake = { t0: -10, amp: 0 };
   rt.player.frozen = true;
   rt.player.walkTo = null;

@@ -1,6 +1,31 @@
 # Current State
 
 ## Status
+**2026-11-24: Room entry holds the controls for Boo's clue; the bedroom gets a look-around.**
+Walking into a ghost's room (Normal Story, Replay) now holds the player (phase `busy`, a
+short step inside the door) until Boo has asked "Where is the ghost?" and given the clue;
+inputs are dropped, not queued, and keys held through it count only after release. The
+first room (bedroom, first encounter, once per playthrough) adds a look-around: the camera
+comes down into the player's eyes, turns left → right on the spot, rises back, then the
+clue. Hard Story and Practice are unchanged (their clues were already held). Code:
+`startEncounter`/`holdControls`/`releaseControls`/`lookAroundTheRoom`/`stepInside` in
+`director.ts`, `logic/lookAround.ts`, `rt.camera.look`, `CameraShot.hideNear`,
+`ignoreHeldKeys` in `input/keyboard.ts`, joystick unmount reset. Tests: `lookAround.test.ts`
+(turn on the spot, easing, no sky above the walls, door leaf out of view) and
+`tests/e2e/entry.spec.ts` (5: look-around + dropped input + held keys; next room without
+look-around; no speech synthesis; speech that never ends; leaving to the title mid-look),
+shown to fail on two planted bugs (held keys not ignored, hold not freezing). Visuals:
+`node scripts/entry.mjs [--gpu]` → `.tmp/entry/<size>/` (1366x768, 1024x600, 844x390 touch),
+reviewed by Claude after two corrections (door leaf filling the left of the turn, the
+player's head in the dive). Typecheck, build and 830 unit tests pass. Full e2e on NolanPC
+(SwiftShader, 48 min): 74 passed, 15 failed. Seven were old assertions of "walk on into the
+room" (beacon x4: the bedroom's first entry now stands 1.7 m in; tapmove far-furniture,
+dining-floor and settings taps made during a room's first-entry hold); those tests now wait
+out the hold or accept the new depth, and pass (7/7). Beacon "backwards input cancels" and
+chapter2 "the full adventure" pass alone. The other six are the pre-existing failures listed
+under Known Issues (beacon stairs, story "facing Boo", tapmove stairs/floor/camera-drag taps,
+wing "finishing Chapter 2").
+
 **2026-11-09: Hard Story ("the ghost could be in any room").** A third stage card, locked
 until the full Normal Story (all eight ghosts, fixed hiding places) is finished on this
 device (new key `hh.hardstory.v1`; old saves stay locked because no older flag proves a
@@ -240,6 +265,9 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   `.tmp/hideseek/<size>/`, including `measurements.json` for panel/actor overlaps,
   clipping, overflow, semantic state and renderer workload. Running this script and
   final aesthetic acceptance are controller-owned; implementation does not mark it accepted.
+- **Room-entry visual script:** `node scripts/entry.mjs [url] [WxH] [--touch] [--gpu]` (dev or
+  preview server on 5199): the bedroom's look-around stage by stage and the dining room's
+  held clue at 1366x768, 1024x600 and 844x390 touch. Output `.tmp/entry/<size>/`.
 - **First-person visual script:** `node scripts/firstperson.mjs [--part=views|flow] [--room=] [--gpu]`
   (dev server on 5199): every spot's first-person view as per-room contact sheets, or a
   staged Bedroom match. Output `.tmp/firstperson/`.
@@ -294,6 +322,10 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   because `jump` skips the earlier answers.
 
 ## Next Steps
+0000. On a real Chromebook with real speech: watch the bedroom look-around (does "Where is
+   the ghost?" fit the turn, is the motion comfortable at its frame rate) and whether children
+   accept being held during the clue in every room. Tuning: `BLEND`/`TURN` in
+   `lookAroundTheRoom`, `LOOK_SPREAD`/`LOOK_PITCH` in `logic/lookAround.ts`.
 000. Play Hard Story with students on a real Chromebook: are the room clues understood, is
    two/four misses the right pace for hints, do the medals feel fair for Mischief/Shadow
    (averaged over four finds), and is the notebook used. Tuning: `nextHardHint` and

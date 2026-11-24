@@ -223,7 +223,10 @@ export function Player() {
     const cz = cam.z + sz * Math.min(1, Math.max(0, t)) - p.z;
     const blocking = rt.camera.mode !== "follow" && !rt.camera.shot?.keepPlayer && t > 0.02 && t < 0.98 && Math.hypot(cx, cy, cz) < 0.8;
     const tooClose = Math.hypot(cam.x - p.x, cam.z - p.z) < 1.0 && cam.y < p.y + 2.2;
-    const wantOpacity = blocking || tooClose ? 0 : 1;
+    // The first room's look-around is through the player's own eyes: fade out as the camera starts down.
+    const near = rt.camera.shot?.hideNear;
+    const rising = near !== undefined && Math.hypot(cam.x - p.x, cam.y - p.y - 1, cam.z - p.z) < near;
+    const wantOpacity = blocking || tooClose || rising || rt.camera.look ? 0 : 1;
     fade.current += (wantOpacity - fade.current) * Math.min(1, dt * 9);
     const o = fade.current;
     p.opacity = o;
