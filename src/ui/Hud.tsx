@@ -7,6 +7,7 @@ import { clueText } from "../game/logic/clues";
 import { hardHintLines, MEDAL_NAME, notebook, type NoteStatus } from "../game/logic/hard";
 import { MedalIcon, NoGhost } from "./HardIcons";
 import { ROOMS } from "../game/world/rooms";
+import { nounJa } from "../game/world/nounJa";
 import { GHOSTS } from "../game/ghosts";
 import { GhostPortrait } from "./GhostPortrait";
 import { PrepIcon } from "./PrepIcon";
@@ -101,6 +102,8 @@ function ClueCard() {
   const settings = useGame((s) => s.settings);
   if (!hunt || !shown || hunt.status !== "hunting") return null;
   const spot = currentSpot(hunt);
+  // After the first empty search for this clue: the noun in Japanese (not the preposition).
+  const ja = settings.japanese && hunt.wrongSearchesThisClue >= 1 ? nounJa(spot.noun) : null;
   return (
     <div className={`clue-card panel ${speaking ? "speaking" : ""}`} data-testid="clue" key={hunt.clueId}>
       <div className="clue-boo ghost-medallion">
@@ -115,6 +118,11 @@ function ClueCard() {
             <PrepText text={line} />
           </div>
         ))}
+        {ja && (
+          <div className="clue-ja" data-testid="clue-ja">
+            <span lang="en">{spot.noun}</span> = <span lang="ja">{ja}</span>
+          </div>
+        )}
       </div>
       {help >= 2 && (
         <div className="clue-pic" data-testid="clue-pic">

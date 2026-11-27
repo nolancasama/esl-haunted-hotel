@@ -796,6 +796,12 @@ function holdControls(): number {
   rt.joy.x = rt.joy.y = 0;
   rt.joy.active = false;
   rt.camera.inputLock = null;
+  // A close-up already open (only possible by teleporting, in tests): back to the room's own view.
+  if (getGame().searchId) {
+    rt.camera.mode = "follow";
+    rt.camera.shot = null;
+    rt.search = null;
+  }
   setGame({ phase: "busy", focusId: null, searchId: null, selectedSpot: null });
   const token = ++holdId;
   held = token;
@@ -991,6 +997,9 @@ async function doSearch(spotId: string) {
       await relocate(before.spotId);
       return;
     }
+    // The first empty search for a clue: the noun's Japanese appears under the clue (Hud), and Boo
+    // says the clue again. Spoken without holding the close-up, like Hard Story's room hints.
+    const firstMiss = result.kind === "empty" && before.wrongSearchesThisClue === 0 && state.wrongSearchesThisClue === 1;
     if (result.kind === "empty" && state.hardClue) {
       // Hard Story: Boo narrows it down (a room it is not in, then the room).
       const hint = nextHardHint(state, rng);
@@ -1002,6 +1011,9 @@ async function doSearch(spotId: string) {
         audio.play(hint.kind === "in" ? "sparkle" : "poof");
         run(() => say(hintText(hint).replace(/\.$/, "!")));
         touchActivity();
+      } else if (firstMiss) {
+        run(sayClue);
+        touchActivity();
       }
       return;
     }
@@ -1009,6 +1021,9 @@ async function doSearch(spotId: string) {
     setGame({ phase: "search" });
     if (result.kind === "empty" && state.wrongSearchesThisClue === 2) {
       await giveClue("repeat");
+    } else if (firstMiss) {
+      run(sayClue);
+      touchActivity();
     }
   } finally {
     busy = false;

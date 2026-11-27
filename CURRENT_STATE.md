@@ -1,6 +1,28 @@
 # Current State
 
 ## Status
+**2026-11-24 (2): The clue's noun in Japanese after one miss; preposition labels.** After the
+first empty search for a clue, "bed = ベッド" appears under the English clue (noun only) and
+Boo says the clue again; it lasts until the ghost is found or the clue changes. Table in
+`world/nounJa.ts` (every searchable noun, checked by `nounJa.test.ts`); shown by `ClueCard` in
+`Hud.tsx`; off with the Settings Japanese switch. Close-up markers now read "in" / "on" /
+"under" / "by" at each hiding place (`prepLabelTexture` in `textures.ts`, `Markers.tsx`, layout
+in `scene/markerLayout.ts`: fixed on-screen size, kept apart and clear of the HUD; drawn
+positions in `markerScreen`, hooks `labels()` and `screenOf`). Tests: `markerLayout.test.ts`,
+`nounJa.test.ts`, `tests/e2e/vocab.spec.ts` (6: one miss shows it and replays the clue, a
+first-try find never does, reset on relocation and on Mischief's next round, Japanese off,
+Hard Story, labels per hiding place selectable by pointer and keys), shown to fail on a
+planted bug (translation keyed to all misses, never reset). Visuals: `node scripts/markers.mjs
+[--gpu]` → `.tmp/markers/<size>/` (all 39 story close-ups on both floors at 1366x768 and
+1024x600: no label overlapping another, off screen or under the HUD, after one correction —
+tall shelves' "on" under the clue card), reviewed by Claude. `clickMarker` in the e2e helpers
+now waits for the marker to stop moving (likely the old chapter2 flake). Typecheck, build and 836
+unit tests pass. Full e2e (SwiftShader, 46 min): 88 passed, 7 failed — the six pre-existing
+failures under Known Issues, plus beacon "held W keeps the automatic doorway walk", a race
+between the test's two reads and the room-entry hold clearing the path (from the previous
+change); the test now reads the path in one check — fixed but not rerun (the user asked for no
+further test runs this session). `chapter2` "the full adventure" passed.
+
 **2026-11-24: Room entry holds the controls for Boo's clue; the bedroom gets a look-around.**
 Walking into a ghost's room (Normal Story, Replay) now holds the player (phase `busy`, a
 short step inside the door) until Boo has asked "Where is the ghost?" and given the clue;
@@ -265,6 +287,9 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   `.tmp/hideseek/<size>/`, including `measurements.json` for panel/actor overlaps,
   clipping, overflow, semantic state and renderer workload. Running this script and
   final aesthetic acceptance are controller-owned; implementation does not mark it accepted.
+- **Marker visual script:** `node scripts/markers.mjs [url] [WxH] [--gpu] [--room=]` (server on
+  5199): every story hiding place's close-up with its preposition labels plus the clue with its
+  Japanese noun; `report.json` flags labels overlapping, off screen or under the HUD (exit 1).
 - **Room-entry visual script:** `node scripts/entry.mjs [url] [WxH] [--touch] [--gpu]` (dev or
   preview server on 5199): the bedroom's look-around stage by stage and the dining room's
   held clue at 1366x768, 1024x600 and 844x390 touch. Output `.tmp/entry/<size>/`.
@@ -322,6 +347,9 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   because `jump` skips the earlier answers.
 
 ## Next Steps
+00000. With students: do the preposition labels in close-ups turn the search into word matching
+   (picking the label that matches the clue's word without thinking about the place)? If so,
+   consider labels only after the first miss. And is the Japanese noun read, and does it help?
 0000. On a real Chromebook with real speech: watch the bedroom look-around (does "Where is
    the ghost?" fit the turn, is the motion comfortable at its frame rate) and whether children
    accept being held during the clue in every room. Tuning: `BLEND`/`TURN` in

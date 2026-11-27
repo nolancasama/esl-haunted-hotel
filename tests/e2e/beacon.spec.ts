@@ -81,12 +81,13 @@ test("held W keeps the automatic doorway walk, introduces the ghost once, and ex
   await page.keyboard.down("KeyW");
   try {
     // This must still be a path while W is held, well after the initial trigger frame.
-    await page.waitForFunction(() => {
+    // Read the path in the same check: once over the threshold, the room-entry clue holds the
+    // player and clears it (2026-11-24), so a later read can find no path at all.
+    const destZ = await page.waitForFunction(() => {
       const s = (window as unknown as { __hh: Api }).__hh.state();
-      return s.player.autoEntry && s.player.z < -3.7;
+      return s.player.autoEntry && s.player.z < -3.7 ? (s.player.destination?.z ?? null) : false;
     });
-    const during = await read(page);
-    expect(during.player.destination?.z).toBeLessThan(-4.6);
+    expect(await destZ.jsonValue()).toBeLessThan(-4.6);
   } finally { await page.keyboard.up("KeyW"); }
   await settledEntry(page, before.beaconStarts, before.roomIntroductions);
   await page.screenshot({ path: info.outputPath("beacon-entry-clue.png") });

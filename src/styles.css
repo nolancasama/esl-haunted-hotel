@@ -2614,6 +2614,14 @@ input[type="range"]::-moz-range-thumb {
 .clue-room.in {
   color: var(--good);
 }
+/* The clue's noun in Japanese, after the first empty search. */
+.clue-ja {
+  margin-top: 4px;
+  font-size: 0.62em;
+  font-weight: 700;
+  color: var(--gold-light);
+  animation: rise-in 250ms ease-out;
+}
 .top-right {
   display: flex;
   flex-direction: column;

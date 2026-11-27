@@ -83,10 +83,23 @@ export async function openCloseUp(page: Page, objectId: string) {
   await page.waitForTimeout(1300);
 }
 
-/** Click a search marker in the close-up. */
+/**
+ * Click a search marker in the close-up, once it has stopped moving: under software rendering the
+ * close-up camera can still be easing in after `openCloseUp`'s wait, and a click where the marker
+ * was a moment ago lands on the floor (the old "marker click never reaches the answer" flake).
+ */
 export async function clickMarker(page: Page, spotId: string) {
-  const p = await hook<{ x: number; y: number } | null>(page, "screenOf", spotId);
+  let p = await hook<{ x: number; y: number } | null>(page, "screenOf", spotId);
   if (!p) throw new Error(`no marker for ${spotId}`);
+  const t0 = Date.now();
+  for (;;) {
+    await page.waitForTimeout(250);
+    const q = await hook<{ x: number; y: number } | null>(page, "screenOf", spotId);
+    if (!q) throw new Error(`no marker for ${spotId}`);
+    const still = Math.hypot(q.x - p.x, q.y - p.y) < 2;
+    p = q;
+    if (still || Date.now() - t0 > 15_000) break;
+  }
   await page.mouse.click(p.x, p.y);
 }
 

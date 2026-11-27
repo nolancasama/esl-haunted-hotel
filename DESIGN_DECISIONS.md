@@ -1,5 +1,49 @@
 # Design Decisions
 
+## 2026-11-24 — The clue's noun in Japanese after one miss; preposition labels on hiding places
+
+The user's plan, with Claude's changes marked **(changed)** or **(added)**.
+
+- **Japanese for the noun after the first empty search.** Under the English clue:
+  "bed = ベッド". Only the noun (or noun phrase, "red box = あかい はこ"), never the
+  preposition. It appears with the first empty search for the current clue and stays until
+  the ghost is found or the clue changes (relocation, the next round, the next ghost). It is
+  derived from the hunt's own per-clue counter (`wrongSearchesThisClue >= 1`), which every
+  clue change already resets, so there is no new state to keep in step. Normal Story, Replay,
+  Hard Story and Practice alike. In Hard Story, looking again at a place already found empty
+  costs nothing, so it does not count as the first miss either.
+- **Boo replays the English clue when the translation appears**, without holding the close-up
+  (like Hard Story's room hints). The second-miss "Listen!" repeat and Hard Story's room clues
+  at 2/4 misses are unchanged, as is the help ladder (no glow, no picture from one miss).
+- **Translations live in one table**, `world/nounJa.ts` (`NOUN_JA`, keyed by the hiding-place
+  noun that the furniture data already carries). `nounJa.test.ts` fails if any searchable noun
+  lacks one. **(changed)** Only nouns that are really hiding places are listed (window,
+  bookshelf, basket, bathtub, suitcase... from the plan; wardrobe, rug, fireplace and
+  grandfather clock are not hiding places in this game). **(changed)** Words children use:
+  bathtub = おふろ（よくそう）, not 浴槽 alone; harder kanji carry their reading in brackets
+  (本棚（ほんだな）, 窓（まど）, 洗面台（せんめんだい）).
+- **(added) The Settings "Japanese" switch turns it off**, like every other Japanese line, so
+  a teacher who wants English only still gets English only.
+- **Close-up markers show their preposition** ("in", "on", "under", "by", lowercase) instead
+  of "?", at the hiding place's existing anchor (on: above the top; under: at the front of the
+  space beneath; in: inside; by: beside), so the label always comes from the spot's own
+  preposition data. One style for all four (a lavender storybook pill, gold when selected), so
+  the word is learnt, not a colour. **Trade-off accepted at the user's request:** the "?" was
+  chosen (2026-10-12) so that only the position taught the word; with labels a student in a
+  close-up can match the clue's word to a label. They must still find the right furniture,
+  and still say the whole sentence.
+- **(added) Labels keep a fixed size on screen** (7.2% of the screen height, 42–56 px:
+  readable and tappable on a 1024x600 Chromebook however far the close-up camera is), and a
+  small screen-space pass (`scene/markerLayout.ts`) keeps one object's labels apart (the
+  higher hiding place stays above), out from under HUD panels (a tall shelf's "on" sat under
+  the clue card; the old "?" did too) and on screen. Hit-testing follows the drawn label.
+- Rejected: a different colour per preposition (the plan's own rule); Japanese for the whole
+  sentence (the preposition is the thing being learnt).
+- **(added) Test harness:** `clickMarker` waits until the marker stops moving before clicking.
+  Under software rendering the close-up camera can still be easing in, and the click landed
+  where the marker had been — very likely the documented "a search-marker click never reaches
+  the answer phase" flake in `chapter2.spec.ts`.
+
 ## 2026-11-24 — Room entry: held still for Boo's clue; the first room's look-around
 
 The user's plan, with Claude's changes marked **(changed)** or **(added)**.

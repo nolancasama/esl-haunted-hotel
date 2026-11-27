@@ -350,29 +350,55 @@ export function dotTexture(): THREE.Texture {
   });
 }
 
-/** Search marker: a glowing ring with a question mark. Same for every spot, so it gives nothing away. */
-export function markerTexture(selected: boolean): THREE.Texture {
-  return cached(`marker:${selected}`, () => {
-    const [c, ctx] = canvas(128, 128);
-    const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 62);
-    g.addColorStop(0, selected ? "rgba(255,240,170,0.95)" : "rgba(210,190,255,0.85)");
-    g.addColorStop(0.62, selected ? "rgba(255,200,90,0.85)" : "rgba(150,120,255,0.6)");
-    g.addColorStop(1, "rgba(120,90,255,0)");
+/** Height of a preposition label canvas; its width depends on the word (see `prepLabelTexture`). */
+export const PREP_LABEL_H = 96;
+
+/**
+ * A close-up search marker: the hiding place's preposition ("in", "on", "under", "by") in lowercase
+ * on a glowing storybook pill. All four look alike (only the word differs), so students read the
+ * word rather than learn a colour. `selected` is the gold, highlighted version.
+ */
+export function prepLabelTexture(word: string, selected: boolean): THREE.Texture {
+  const key = `prep:${word}:${selected}`;
+  return cached(key, () => {
+    const h = PREP_LABEL_H;
+    const font = "800 60px system-ui, 'Segoe UI', sans-serif";
+    const [, probe] = canvas(4, 4);
+    probe.font = font;
+    const w = Math.ceil(Math.max(h * 1.35, probe.measureText(word).width + 64));
+    const [c, ctx] = canvas(w, h);
+    const r = h / 2 - 6;
+    const pill = () => {
+      ctx.beginPath();
+      ctx.moveTo(6 + r, 6);
+      ctx.lineTo(w - 6 - r, 6);
+      ctx.arc(w - 6 - r, h / 2, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(6 + r, h - 6);
+      ctx.arc(6 + r, h / 2, r, Math.PI / 2, Math.PI * 1.5);
+      ctx.closePath();
+    };
+    // soft glow, then the face
+    ctx.shadowColor = selected ? "rgba(255,210,110,0.95)" : "rgba(170,140,255,0.9)";
+    ctx.shadowBlur = 10;
+    const g = ctx.createLinearGradient(0, 6, 0, h - 6);
+    g.addColorStop(0, selected ? "#fff3c4" : "#efe6ff");
+    g.addColorStop(1, selected ? "#ffcf6a" : "#c7b4ff");
     ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(64, 64, 62, 0, Math.PI * 2);
+    pill();
     ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = selected ? "#fff6d5" : "rgba(255,255,255,0.9)";
-    ctx.beginPath();
-    ctx.arc(64, 64, 40, 0, Math.PI * 2);
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = selected ? "#fff8e0" : "rgba(255,255,255,0.95)";
+    pill();
     ctx.stroke();
-    ctx.fillStyle = selected ? "#7a4300" : "#3b2a7a";
-    ctx.font = "bold 58px system-ui, sans-serif";
+    ctx.fillStyle = selected ? "#6a3a00" : "#2f2168";
+    ctx.font = font;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("?", 64, 68);
-    return finish(`marker:${selected}`, c);
+    ctx.fillText(word, w / 2, h / 2 + 3);
+    const tex = finish(key, c);
+    tex.userData.aspect = w / h;
+    return tex;
   });
 }
 

@@ -9,6 +9,7 @@ import { rectCenter, rotateXZ } from "./world/geometry";
 import { collidersFor, floorState, resolveCollisions } from "./world/collision";
 import { FLOOR_Y, roomAt } from "./world/rooms";
 import type { Floor } from "./types";
+import { markerScreen } from "../scene/Markers";
 import { cameraRef } from "../scene/CameraRig";
 import { hsCam } from "../scene/HideSeekCamera";
 import { rendererRef } from "../scene/GameScene";
@@ -225,10 +226,17 @@ export function installE2eHook() {
       const spot = WORLD.spotById.get(spotId);
       const cam = cameraRef.current;
       if (!spot || !cam) return null;
-      const v = new THREE.Vector3(spot.marker.x, spot.marker.y, spot.marker.z).project(cam);
       const canvas = document.querySelector("canvas")!;
       const r = canvas.getBoundingClientRect();
+      // Where the label is drawn (labels on one object are kept apart on screen), else its anchor.
+      const drawn = markerScreen.get(spotId);
+      if (drawn) return { x: r.left + drawn.x, y: r.top + drawn.y };
+      const v = new THREE.Vector3(spot.marker.x, spot.marker.y, spot.marker.z).project(cam);
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    },
+    /** The drawn search labels (CSS px in the canvas): for layout checks. */
+    labels() {
+      return [...markerScreen].map(([id, r]) => ({ id, ...r }));
     },
     spotsOf(objectId: string) {
       return WORLD.spots.filter((s) => s.objectId === objectId).map((s) => ({ id: s.id, prep: s.prep }));
