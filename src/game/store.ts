@@ -7,7 +7,7 @@ import type { Medal } from "./logic/hard";
 
 export type { Scope };
 
-export type Screen = "title" | "game" | "results" | "hideseek";
+export type Screen = "title" | "game" | "results" | "hideseek" | "escape";
 export type Mode = "practice" | "story" | "replay";
 
 export interface HideSeekLink {
@@ -34,6 +34,21 @@ function loadHideSeekLink(): HideSeekLink | null {
 }
 
 const HIDE_SEEK_LINK = loadHideSeekLink();
+
+/** `?mode=escape[&section=1|2|3][&seed=N]`: opens Escape directly (tests, teachers), past the lock. */
+export interface EscapeLink { section?: number; seed?: number }
+function loadEscapeLink(): EscapeLink | null {
+  if (typeof location === "undefined") return null;
+  const params = new URLSearchParams(location.search);
+  if (params.get("mode") !== "escape") return null;
+  const section = params.get("section");
+  const seed = params.get("seed");
+  return {
+    ...(section && /^[1-3]$/.test(section) ? { section: Number(section) } : {}),
+    ...(seed && /^-?\d+$/.test(seed) && Number.isSafeInteger(Number(seed)) ? { seed: Number(seed) } : {})
+  };
+}
+const ESCAPE_LINK = loadEscapeLink();
 
 /**
  * explore: walking around.  search: close-up of one object, choosing a spot.
@@ -169,6 +184,7 @@ export interface GameState {
   /** "Who stayed in Room 206?" has been solved on this device (a small, replayable reward). */
   wingMysterySolved: boolean;
   hideSeekLink: HideSeekLink | null;
+  escapeLink: EscapeLink | null;
   chapterCard: ChapterCard | null;
   /** performance.now() when the hunt started and when the last ghost was caught. */
   startedAt: number | null;
@@ -303,7 +319,7 @@ export const EMPTY_ANSWER: AnswerUi = {
 };
 
 export const useGame = create<GameState>(() => ({
-  screen: HIDE_SEEK_LINK ? "hideseek" : "title",
+  screen: HIDE_SEEK_LINK ? "hideseek" : ESCAPE_LINK ? "escape" : "title",
   mode: "practice",
   phase: "intro",
   hunt: null,
@@ -340,6 +356,7 @@ export const useGame = create<GameState>(() => ({
   wingNote: null,
   wingMysterySolved: loadFlag(WING_MYSTERY_KEY),
   hideSeekLink: HIDE_SEEK_LINK,
+  escapeLink: ESCAPE_LINK,
   chapterCard: null,
   startedAt: null,
   finishedAt: null

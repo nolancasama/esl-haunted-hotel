@@ -11,6 +11,9 @@ import { director } from "./game/director";
 import { getGame, setGame, useGame } from "./game/store";
 import { tapGesture } from "./input/tap";
 import { warmNav } from "./game/world/nav";
+import { escapeKey } from "./game/escape/session";
+import { EscapeEntry } from "./ui/EscapeEntry";
+import { installEscapePresentation } from "./audio/escapePresentation";
 
 /** Track drag distance so moving a finger never accidentally selects a 3D object.\n * The story camera itself is automatic; only Hide & Seek has independent view controls. */
 function useCanvasTapTracking(ref: React.RefObject<HTMLDivElement | null>) {
@@ -64,10 +67,15 @@ export function App() {
   const wrap = useRef<HTMLDivElement>(null);
   const screen = useGame((s) => s.screen);
   useLayoutEffect(() => {
-    if (screen === "hideseek") director.suspendForHideSeek();
+    if (screen === "hideseek" || screen === "escape") director.suspendForHideSeek();
+  }, [screen]);
+  useEffect(() => {
+    if (screen === "escape") return installEscapePresentation();
   }, [screen]);
   useEffect(() => installKeyboard((code) => {
-    if (getGame().screen !== "hideseek") director.onKey(code);
+    const current = getGame().screen;
+    if (current === "escape") escapeKey(code);
+    else if (current !== "hideseek") director.onKey(code);
   }), []);
   // Build the tap-to-move grid while the title screen is up, not on the first tap
   // (~0.3 s on a desktop, over a second on a slow Chromebook).
@@ -88,6 +96,7 @@ export function App() {
       <TouchControls />
       <TitleScreen />
       <HideSeekEntry />
+      <EscapeEntry />
       <ResultsScreen />
       <SettingsModal />
       <Fade />

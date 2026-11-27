@@ -8,11 +8,11 @@ const COAT = "#f2c230";
 const COAT_DARK = "#d9a21b";
 const SKIN = "#ffd8b5";
 
-function bodyGeometry(): THREE.BufferGeometry {
+function bodyGeometry(coat = COAT, coatDark = COAT_DARK): THREE.BufferGeometry {
   const b = new PartBuilder(0.3);
   // raincoat
-  b.add(new THREE.CapsuleGeometry(0.22, 0.32, 4, 12), COAT, [0, 0.66, 0], [0, 0, 0], [1, 1, 0.85]);
-  b.add(new THREE.CylinderGeometry(0.2, 0.27, 0.2, 14), COAT_DARK, [0, 0.47, 0]);
+  b.add(new THREE.CapsuleGeometry(0.22, 0.32, 4, 12), coat, [0, 0.66, 0], [0, 0, 0], [1, 1, 0.85]);
+  b.add(new THREE.CylinderGeometry(0.2, 0.27, 0.2, 14), coatDark, [0, 0.47, 0]);
   // buttons
   for (const y of [0.78, 0.66, 0.54]) b.sphere(0.022, 0, y, 0.19, "#3b6fd6");
   return b.build();
@@ -23,11 +23,11 @@ const NECK_Y = 0.9;
 /** Hip pivot height: the torso leans and the legs swing from here. */
 const HIP_Y = 0.4;
 
-function headGeometry(): THREE.BufferGeometry {
+function headGeometry(coat = COAT): THREE.BufferGeometry {
   const b = new PartBuilder(0.3);
   // head and hood
   b.sphere(0.2, 0, 1.06, 0.01, SKIN, [1, 0.95, 0.95], 16);
-  b.add(new THREE.SphereGeometry(0.23, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), COAT, [0, 1.07, -0.035], [-0.35, 0, 0]);
+  b.add(new THREE.SphereGeometry(0.23, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), coat, [0, 1.07, -0.035], [-0.35, 0, 0]);
   // hair fringe
   b.sphere(0.12, -0.07, 1.17, 0.12, "#4a2f22", [1, 0.45, 0.6]);
   b.sphere(0.1, 0.08, 1.17, 0.13, "#4a2f22", [1, 0.45, 0.6]);
@@ -65,9 +65,9 @@ function footGeometry(): THREE.BufferGeometry {
   return b.build().translate(0, -ANKLE_Y, 0);
 }
 
-function armGeometry(): THREE.BufferGeometry {
+function armGeometry(coat = COAT): THREE.BufferGeometry {
   const b = new PartBuilder(0);
-  b.add(new THREE.CapsuleGeometry(0.065, 0.2, 4, 8), COAT, [0, -0.15, 0]);
+  b.add(new THREE.CapsuleGeometry(0.065, 0.2, 4, 8), coat, [0, -0.15, 0]);
   b.sphere(0.06, 0, -0.32, 0, SKIN);
   return b.build();
 }
@@ -84,13 +84,16 @@ function lanternGeometry(): THREE.BufferGeometry {
   return b.build();
 }
 
-export function useHumanFigure() {
-  const body = useMemo(bodyGeometry, []);
-  const head = useMemo(headGeometry, []);
+/** `palette` recolours the raincoat (Escape's several detectives); omitted = the story's yellow coat. */
+export function useHumanFigure(palette?: { coat: string; dark: string }) {
+  const coat = palette?.coat ?? COAT;
+  const dark = palette?.dark ?? COAT_DARK;
+  const body = useMemo(() => bodyGeometry(coat, dark), [coat, dark]);
+  const head = useMemo(() => headGeometry(coat), [coat]);
   const thigh = useMemo(thighGeometry, []);
   const shin = useMemo(shinGeometry, []);
   const foot = useMemo(footGeometry, []);
-  const arm = useMemo(armGeometry, []);
+  const arm = useMemo(() => armGeometry(coat), [coat]);
   const lantern = useMemo(lanternGeometry, []);
   const mat = useMemo(() => new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true }), []);
   const coreMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ffd88a", toneMapped: false, transparent: true }), []);

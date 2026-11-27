@@ -15,7 +15,7 @@ import { MedalIcon, Sparkle } from "./HardIcons";
  * `?mode=story` (fixed hiding places), `?mode=practice`, `?mode=replay`
  * (random hiding places), `?chapter=1` / `?chapter=2`.
  */
-type Choice = Scope | "practice" | "hideseek" | "hard";
+type Choice = Scope | "practice" | "hideseek" | "hard" | "escape";
 
 const PARAMS = new URLSearchParams(location.search);
 const URL_MODE = PARAMS.get("mode");
@@ -46,10 +46,11 @@ function saveMenu(m: { choice: Choice; random: boolean }) {
   }
 }
 
-const CHOICES: Array<{ id: "all" | "hard" | "hideseek"; en: string; ja: string; description: string }> = [
+const CHOICES: Array<{ id: "all" | "hard" | "hideseek" | "escape"; en: string; ja: string; description: string }> = [
   { id: "all", en: "Normal Story", ja: "ストーリー（ふつう）", description: "Find all eight ghosts!" },
   { id: "hard", en: "Hard Story", ja: "ストーリー（むずかしい）", description: "Which room? Find out!" },
-  { id: "hideseek", en: "Hide & Seek", ja: "かくれんぼ", description: "Become a ghost and hide!" }
+  { id: "hideseek", en: "Hide & Seek", ja: "かくれんぼ", description: "Become a ghost and hide!" },
+  { id: "escape", en: "Escape", ja: "だっしゅつ", description: "Sneak past the detectives!" }
 ];
 
 const LOCK_NOTE = {
@@ -123,6 +124,10 @@ export function TitleScreen() {
   const randomOpen = replayUnlocked || URL_RANDOM;
   const play = (choice: Choice) => {
     if (starting) return;
+    if (choice === "escape") {
+      if (hideSeekUnlocked) setGame({ screen: "escape", escapeLink: null });
+      return;
+    }
     if (choice === "hideseek") {
       if (hideSeekUnlocked) setGame({ screen: "hideseek", hideSeekLink: null });
       return;
@@ -147,7 +152,7 @@ export function TitleScreen() {
   };
   const start = () => {
     // A story or replay link without a chapter plays the adventure, never the practice room.
-    if (URL_LINKED) play(URL_CHOICE ?? (remembered === "practice" || remembered === "hideseek" || remembered === "hard" ? "all" : remembered));
+    if (URL_LINKED) play(URL_CHOICE ?? (remembered === "practice" || remembered === "hideseek" || remembered === "hard" || remembered === "escape" ? "all" : remembered));
     else setStages(true);
   };
 
@@ -159,17 +164,17 @@ export function TitleScreen() {
             Choose a stage
             <small lang="ja">ステージを えらんでね</small>
           </h2>
-          <div className="mode-choice three" role="group" aria-label="What to play" data-testid="mode-choice">
+          <div className="mode-choice four" role="group" aria-label="What to play" data-testid="mode-choice">
             {CHOICES.map((c) => {
-              const locked = (c.id === "hideseek" && !hideSeekUnlocked) || (c.id === "hard" && !hardUnlocked);
-              const note = c.id === "all" ? null : LOCK_NOTE[c.id];
+              const locked = ((c.id === "hideseek" || c.id === "escape") && !hideSeekUnlocked) || (c.id === "hard" && !hardUnlocked);
+              const note = c.id === "all" ? null : LOCK_NOTE[c.id === "escape" ? "hideseek" : c.id];
               const fresh = c.id === "hard" && celebrating;
               return (
                 <button
                   key={c.id}
                   className={`chip mode-card ${locked ? "locked" : ""} ${fresh ? "just-unlocked" : ""}`}
                   disabled={locked || starting}
-                  autoFocus={c.id === (remembered === "hideseek" && hideSeekUnlocked ? "hideseek" : remembered === "hard" && hardUnlocked ? "hard" : "all")}
+                  autoFocus={c.id === (remembered === "escape" && hideSeekUnlocked ? "escape" : remembered === "hideseek" && hideSeekUnlocked ? "hideseek" : remembered === "hard" && hardUnlocked ? "hard" : "all")}
                   onClick={() => pick(c.id)}
                   title={locked && note ? note.en : undefined}
                   aria-label={locked ? `${c.en} (locked)` : undefined}
@@ -189,12 +194,12 @@ export function TitleScreen() {
                   <span className="mode-label">{c.en}</span>
                   <small lang="ja">{c.ja}</small>
                   <span className="stage-portraits" aria-hidden="true">
-                    {(c.id === "hideseek" ? ["sneaky", "mischief", "bubbles", "shadow"] as const : c.id === "hard" ? CHAPTER_GHOSTS[2] : CHAPTER_GHOSTS[1]).map((ghost) => (
+                    {(c.id === "escape" ? ["sneaky"] as const : c.id === "hideseek" ? ["sneaky", "mischief", "bubbles", "shadow"] as const : c.id === "hard" ? CHAPTER_GHOSTS[2] : CHAPTER_GHOSTS[1]).map((ghost) => (
                       <GhostPortrait key={ghost} ghost={ghost} size={38} face="happy" />
                     ))}
                   </span>
                   <span className="mode-description">{c.description}</span>
-                  {c.id !== "hideseek" && <span className="mode-count"><GhostCountMark /> 8</span>}
+                  {c.id !== "hideseek" && c.id !== "escape" && <span className="mode-count"><GhostCountMark /> 8</span>}
                   {locked && note && <span className="lock-note">{note.en}<small lang="ja">{note.ja}</small></span>}
                 </button>
               );

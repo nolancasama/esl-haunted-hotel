@@ -12,7 +12,7 @@ import { faceTexture, type Expression } from "./textures";
 import { glowSpriteMaterial } from "./materials";
 import { getHideSeek } from "../game/hideSeek/session";
 
-interface GhostLook {
+export interface GhostLook {
   color: string;
   glow: string;
   accessory: Accessory;
@@ -44,9 +44,9 @@ function useGhostMaterials(look: GhostLook) {
   }, [look.color, look.glow, look.mask, look.glowEyes]);
 }
 
-type Mats = ReturnType<typeof useGhostMaterials>;
+export type Mats = ReturnType<typeof useGhostMaterials>;
 
-interface Rig {
+export interface Rig {
   root: THREE.Group | null;
   squash: THREE.Group | null;
   /** Hat pivot at the top of the head: squashed flat in tight "under" spots. */
@@ -60,13 +60,13 @@ interface Rig {
 
 /** Height (ghost units) where hats sit; a flattened hat stays below HAT_FLAT_TOP (see spots.test.ts). */
 const HAT_BASE = 0.7;
-const HAT_FLAT = 0.35;
+export const HAT_FLAT = 0.35;
 /** Propeller hub height on Bouncy's cap (ghost units). */
 const PROP_Y = 0.93;
 
-const newRig = (): Rig => ({ root: null, squash: null, acc: null, armL: null, armR: null, prop: null, mats: null });
+export const newRig = (): Rig => ({ root: null, squash: null, acc: null, armL: null, armR: null, prop: null, mats: null });
 
-function GhostMesh({ look, rig }: { look: GhostLook; rig: Rig }) {
+export function GhostMesh({ look, rig }: { look: GhostLook; rig: Rig }) {
   const mats = useGhostMaterials(look);
   const body = useMemo(ghostBody, []);
   const face = useMemo(ghostFace, []);
@@ -91,7 +91,7 @@ function GhostMesh({ look, rig }: { look: GhostLook; rig: Rig }) {
   );
 }
 
-function setExpression(mats: Mats, expr: Expression, look: { mask: boolean; glowEyes?: boolean }) {
+export function setExpression(mats: Mats, expr: Expression, look: { mask: boolean; glowEyes?: boolean }) {
   const tex = faceTexture(expr, look.mask, look.glowEyes);
   if (mats.face.map !== tex) {
     mats.face.map = tex;
@@ -101,7 +101,7 @@ function setExpression(mats: Mats, expr: Expression, look: { mask: boolean; glow
 
 const BOO_FACE = { mask: false };
 
-function setOpacity(mats: Mats, o: number) {
+export function setOpacity(mats: Mats, o: number) {
   mats.body.opacity = o;
   mats.face.opacity = o;
   mats.acc.opacity = o;
@@ -185,7 +185,7 @@ export function HideSeekGhost({ id, decoy = false }: { id: GhostId; decoy?: bool
 }
 
 /** Turn to face the camera (yaw only). */
-function faceCamera(root: THREE.Group, k = 1) {
+export function faceCamera(root: THREE.Group, k = 1) {
   const cam = rt.camera.pos;
   const target = Math.atan2(cam.x - root.position.x, cam.z - root.position.z);
   let d = target - root.rotation.y;

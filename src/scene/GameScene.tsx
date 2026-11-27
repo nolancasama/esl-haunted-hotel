@@ -16,6 +16,8 @@ import { director } from "../game/director";
 import { isCanvasTap } from "../input/tap";
 import { getGame, useGame } from "../game/store";
 import { HideSeekScene } from "./HideSeekScene";
+import { EscapeScene } from "./escape/EscapeScene";
+import { escapePointerMissed } from "../game/escape/session";
 
 /** The WebGL renderer (for the e2e hook's performance numbers). */
 export const rendererRef: { current: THREE.WebGLRenderer | null } = { current: null };
@@ -55,6 +57,7 @@ function Clock() {
 
 export function GameScene() {
   const hideSeek = useGame((s) => s.screen === "hideseek");
+  const escape = useGame((s) => s.screen === "escape");
   return (
     <Canvas
       className="scene"
@@ -64,7 +67,9 @@ export function GameScene() {
       flat
       // A tap on nothing in particular (the sky, the grass) still walks the player out at the end.
       onPointerMissed={() => {
-        if (getGame().screen !== "hideseek" && isCanvasTap(0)) director.tapExit();
+        const screen = getGame().screen;
+        if (screen === "escape") escapePointerMissed();
+        else if (screen !== "hideseek" && isCanvasTap(0)) director.tapExit();
       }}
       onCreated={({ gl, scene }) => {
         rendererRef.current = gl;
@@ -73,7 +78,7 @@ export function GameScene() {
       }}
     >
       <AdaptivePixelRatio />
-      {hideSeek ? <HideSeekScene /> : <>
+      {escape ? <EscapeScene /> : hideSeek ? <HideSeekScene /> : <>
       <Clock />
       <Lights />
       <Hotel />

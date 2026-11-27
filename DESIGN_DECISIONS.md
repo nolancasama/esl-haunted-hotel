@@ -1,5 +1,129 @@
 # Design Decisions
 
+## 2026-11-28 — Escape: visual architecture (Claude) and the haunt rule
+
+Built by Claude directly at the user's request ("any major visual architecture you do").
+
+- **Scene structure** (`src/scene/escape/`): `Room` (floor, walls, windows, doors, lights,
+  props), `EscapeDetectives`, `EscapeGhost`, `EscapeFx`, `EscapeCamera`, composed by
+  `EscapeScene`. Moving things read `getEscape().run` every frame; React re-renders only
+  on section change. The session (`src/game/escape/session.ts`) is the single seam: it steps
+  the run, fans events out through `onEscapeEvent`, owns the fade between sections, the
+  captured/cleared `card`, progress `hh.escape.v1`, keyboard movement and the `E` action.
+- **Prop registry** (`props.ts`): one low-poly builder per obstacle `kind`, sized from the
+  obstacle's own w/d/height (what blocks sight is exactly what is drawn); deep props are
+  built along x and turned. Low props merge into one draw; tall sight-blockers are one mesh
+  each so they can fade. Bell, radio and loose books are drawn (animated) by the effects
+  layer and stand on whatever furniture is under them. Library look: green banker's lamps,
+  double-sided book stacks, card-catalogue cabinet, a full-depth reception counter top.
+- **Room shell**: far wall full height with night windows (behind window seats, else in free
+  spans); side walls slope down toward the camera; the camera-side wall is a 0.5 m cut-away
+  (rejected: fading walls — a fixed cut-away is calmer and never flickers). Each section has
+  its own wallpaper/floor palette. Two warm point lights per room plus each detective's
+  lantern (Chromebook budget); no shadow maps.
+- **Camera**: fixed pitch per section; the distance is solved so the whole room (floor
+  corners, near cut-away, far wall) fits inside the HUD-safe frame at any aspect; the look-at
+  point leans gently toward the ghost. Screens under 500 px tall zoom to ~70% and follow
+  further. Tall props that cover the ghost or a detective fade to 22% (3D ray-box test).
+- **Detectives** reuse the story's human rig with a coat colour each (yellow, orange, blue:
+  `useHumanFigure(palette)`, default unchanged) and keep the hotel's lantern rather than a
+  flashlight beam (consistent character; the floor cone carries the meaning). Floor cones
+  come from the simulation's own visibility polygon (~15 Hz), pale yellow / orange / red by
+  mode, with a brighter edge line. Over the head: a meter bar while sight builds, then "?"
+  (wary) or a red "!" (chasing); stars while stunned.
+- **The ghost** is Sneaky (the masked ghost suits a stealth mode; ghost choice may come
+  later). It leans into walking/sprinting, poses per preposition when hidden (in: shrunk,
+  peeking over the rim; under: squashed; on: curled on top; by: tucked, see-through) and has
+  a faint player-only silhouette drawn through furniture so it is never lost.
+- **Feedback**: hide labels (the existing "in/on/under/by" pills) and a stand-here ring
+  appear within ~3 m; haunt-able objects always shimmer purple (brighter in reach) with a
+  cooldown ring; haunts pop "DING!/THUD!/♪♫" with a ripple showing the sound radius;
+  sprinting draws small white noise ripples (teaches that sprinting is loud); "Boo!" on a
+  flush-out, "Gotcha!" on capture. The exit is a lit doorway with floor glow and a bobbing
+  arrow.
+- **Haunt rule changed (sim)**: a detective investigating a haunt faces the haunted object
+  on arrival and its sight reaches half as far while it investigates (`sightRange` in
+  `vision.ts`, shared by perception and the drawn cone, so the cone visibly shrinks). Why:
+  the first look showed the bell pulling the detective to the ghost and the exit route with
+  full sight, which redirected nothing. Reception's bell reach is 2.5 m (was 1.5) so it can
+  be rung from cover. Rejected: moving the bell (every placement left the detective looking
+  at the ghost's escape route).
+- Tutorial lines added for the Reading Room ("Two detectives! …", "Hide under a table …")
+  and the Maze ("Click glowing books …", "Find your own way …").
+
+## 2026-11-28 — Escape phase A simulation details
+
+- Simulation ticks are 50 ms. Commands and the event queue are part of the JSON state;
+  capture holds the current section until `restartSection`, and section completion waits
+  for `nextSection`, giving the future presentation layer control of cards and fades.
+  Restart resets the section's RNG, detectives, ghost, distractions and timers while
+  preserving cumulative stats and tutorials already shown during the run.
+- At four metres, detection uses each section's frozen fill time. Distance multiplies
+  that rate by `clamp(4 / distance, 0.5, 2)`, before the specified sprint/concealment
+  multipliers. Noise suspicion advances up to two metres at 1 m/s and returns after
+  two seconds without sight. Search inspects for four seconds after arrival at the
+  last seen point. A pursuing detective keeps LOS evidence outside its cone, but that
+  evidence does not fill the meter; capture needs LOS, not facing.
+- A distraction's sound is emitted once to detectives in range and below pursuit at
+  activation. Its serialized recipient list survives save/resume; each activation has
+  its own token so later uses can attract the same detective again. `glance` turns
+  without walking. Object duration and the detective's inspection duration start at
+  activation and arrival respectively. A queued haunt stops walking when it reaches
+  activation range.
+- Hide acceptance checks suspicion before concealment drains the meter. A seen-entry
+  check targets the public approach point, flushes there, and gives the full 1.5 second
+  stun before pursuit. English accuracy counts accepted questions; cancelled panels
+  do not count as attempts at a completed question. All Library hiding nouns already
+  have Japanese translations; the noun coverage test now includes Escape data.
+- Reception's counter circuit is 16 m, nominally 13.17 seconds including its 2.5 second
+  west-facing pause (the frozen brief's approximate twelve seconds). The east-end
+  waypoint is on the exit's sightline, 6.5 m from the door and inside the 7 m sight range.
+  Walking all the way to the east wall made the same full counter circuit exceed twenty
+  seconds; the closer circuit retains the specified 1.5 m/s speed. The desk sits farther
+  behind the counter to keep this circuit clear; the eastern table hide is within 1.5 m.
+- Reading Room A circles clockwise, keeping its northward leg out of exit sight range.
+  B patrols the top aisle between x=-3 and x=3, with its four second lookout spending
+  two thirds facing west and one third facing the exit. Its outbound walk and far-end
+  pause produce a measured approximately five second clear exit window each cycle,
+  across all twenty tested seeds. Low furniture leaves a physical direct sprint lane;
+  the naive sprint produces sight evidence for both detectives and at least one meter
+  above 0.35. Bookshelf Maze's eastern reading desk leaves the central aisle clear and
+  provides a hide beside the lower cross passage. Its central bot route waits behind a
+  shelf after haunting books; the perimeter route uses the outer cover.
+- The solvability harness was checked with a temporary cabinet across Reception's exit:
+  the previously passing seed-1 plan failed with `unreachable destination`. The cabinet
+  was removed before final validation. No mutation hook or alternate simulation rules
+  remain in production code.
+
+## 2026-11-28 — Escape mode ("Escape from the Library"), sections 1–3
+
+The teacher's plan, accepted with Claude's changes; the full frozen spec is
+`docs/escape-mode.md`. Summary of what was decided beyond the plan:
+
+- **Third title card "Escape" (だっしゅつ)**, same unlock as Hide & Seek, link
+  `?mode=escape[&section=]`, progress `hh.escape.v1` with Continue.
+- **Pure simulation like Hide & Seek** (`src/game/escape/`), detective AI fed only by a
+  perception module (no ghost truth), sections as generic data; `kind` strings only pick
+  renderers. Rejected: scene-coupled AI (untestable, not reusable for other buildings).
+- **Separate room scenes joined by matched doors**, not one continuous library. Rejected
+  for Chromebook draw calls and nav size; door sides keep the geography consistent.
+- **Clear sight rule**: tall things block sight, low furniture does not, hiding places
+  always conceal (in/under fully; on above eye line; by beyond 2 m). **Visible floor vision
+  cones** clipped by cover are the main readability tool for children.
+- **Seen entering → flushed out, not captured**: if a detective was suspicious when the
+  hide was accepted, it checks the hide and the ghost pops out with "Boo!", stunning it
+  1.5 s. Keeps English hiding strategic ("hide out of sight") without punishing.
+- **Forgiving pursuit**: sprint (4.2 m/s) always outruns pursuit (3.1 m/s); capture only
+  within 0.7 m with sight; capture restarts only the section. No stamina (rejected: extra UI).
+- **Hiding refused only during `pursue`**; the world is frozen while the English panel is
+  open; leaving, sprinting, distractions and doors never ask English.
+- **Bookshelf Maze uses two detectives**, not "two or three"; a third only if verification
+  shows it too easy. Steeper camera (~62°) there; tall shelves fade when they cover the ghost.
+- **Solvability bot**: scripted routes per section across seeds must escape uncaught, and a
+  naive sprint across the Reading Room must be spotted (proves hiding matters).
+- Sections 4–9, light switches, moving trolleys, possession and other buildings are
+  documented in the spec only; the data model leaves room for lights and moving hides.
+
 ## 2026-11-24 — The clue's noun in Japanese after one miss; preposition labels on hiding places
 
 The user's plan, with Claude's changes marked **(changed)** or **(added)**.
@@ -778,3 +902,19 @@ searches on a clue (once per round). Kept as `?mode=practice`.
   the hand however the arm moves; with the arm up, its dark base showed as a
   black disc. Rejected: a camera cut at the slam (the reaction would play during
   a camera move).
+
+## 2026-11-28 — Escape B2 interface placement
+
+- The section plaque, tutorial and subtitles are tap-through. Tutorials fade after five
+  presentation seconds; refusal toasts last four seconds. The contextual action stays at
+  the bottom right, with held Sprint above it on touch screens.
+- English uses a narrow left-edge book panel (36vw maximum desktop, 41vw in short
+  landscape), leaving the room centre visible. All help levels keep bare preposition
+  answers available; Standard adds the sentence frame and Beginner speaks the model.
+  Japanese after a miss translates the noun only and respects Settings.
+- Escape adds a fourth card beside Normal Story, Hard Story and Hide & Seek. The four
+  cards use one row on wide/short landscape displays and two columns on smaller tall
+  displays. Escape uses Sneaky's portrait, matching the finished scene.
+- Sound presentation subscribes to session events only while Escape is mounted, reuses
+  the existing procedural effects, and lowers detective speech pitch. Scene footsteps
+  and the simulation remain unchanged. Browser/visual acceptance is still pending.

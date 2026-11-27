@@ -1,6 +1,27 @@
 # Current State
 
 ## Status
+**2026-11-28: New mode — Escape ("Escape from the Library"), sections 1–3.** A stealth mode:
+the student's ghost (Sneaky) crosses Reception → Reading Room → Bookshelf Maze past
+patrolling detectives, hiding with English ("Where are you?" → "I'm in the box"), haunting
+objects (bell, radio, falling books) and reaching each glowing exit. Spec:
+`docs/escape-mode.md` (sections 4–9 documented, not built); decisions: the three 2026-11-28
+entries in `DESIGN_DECISIONS.md`. Fourth title card "Escape" (Hide & Seek's unlock) →
+Start / Continue (Section N) from `hh.escape.v1`; link `?mode=escape[&section=1-3][&seed=]`.
+Code: pure simulation `src/game/escape/` (Codex, phase A); seam `src/game/escape/session.ts`
+and the whole 3D view `src/scene/escape/` (Claude); UI `src/ui/Escape{Entry,Hud,English}.tsx`,
+`src/audio/escapePresentation.ts`, touch in `TouchControls.tsx` (Codex, phase B2, reviewed and
+corrected by Claude: per-frame React re-renders removed — the session clock is non-reactive,
+meter/noise events no longer bump `revision`, the HUD uses selectors and timers, touch sends
+only on change; the section header steps aside while the English panel is open).
+Results: typecheck and build pass; `npm test` 1007/1007 (one `spots.test.ts` timeout seen once
+under load, passed alone and on rerun); e2e `escape.spec.ts` 8/8 (incl. a full uncaught run of
+all three sections through the real tile UI), `title.spec.ts` (now four cards) and
+`hideseek.spec.ts` 41/41 together. The e2e was shown to fail on two planted bugs (Japanese noun
+before any miss; Try again restarting section 1), restored. The solvability bot was shown to
+fail 20/20 on planted instant detection. Visuals: `node scripts/escape.mjs [--gpu]` →
+`.tmp/escape/<size>/` (1366x768, 1024x600, 844x390 touch), reviewed by Claude.
+
 **2026-11-24 (2): The clue's noun in Japanese after one miss; preposition labels.** After the
 first empty search for a clue, "bed = ベッド" appears under the English clue (noun only) and
 Boo says the clue again; it lasts until the ghost is found or the clue changes. Table in
@@ -277,6 +298,17 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   `hsCommand(name, ...args)` drives the core commands (plus session `start` and
   `pickSpot`); `hsTimeScale(s)` scales only the match clock, with zero for visual
   staging. Existing `project(x,y,z)` projects scene markers and actor measurements.
+- **Escape testing:** `tests/e2e/escape.spec.ts` covers entry/unlock, keyboard movement,
+  English tiles/Japanese, pursuit refusal, haunting, capture/restart, progression and clear.
+  Existing semantic surface: `?e2e=1` exposes detached `window.__escape()` run/card/message,
+  `escCommand(name, ...args)` and `escTimeScale(n)`; pause is visible through its dialog.
+  `scripts/escape.mjs [baseUrl] [WxH] [--touch] [--gpu]` targets a dev server on 5199,
+  writing `.tmp/escape/<size>/` screenshots and `report.json` frame/draw-call measurements.
+  Default captures include 1366x768, 1024x600 and 844x390 touch. The script records element
+  boxes but does not check them against each other (an overlap must be seen in the images).
+  Unit: `src/game/escape/*.test.ts` (170, incl. `solvability.test.ts`: scripted routes escape
+  every section on 20 seeds, S3 by two routes; a naive Reading Room sprint is always spotted).
+  Draw calls per section: 62 / 88 / 129 (budget 150).
 - **Scripts:** `scripts/upstairs.mjs --part=rooms|stairs|tricks|cutscene`,
   `scripts/ending.mjs [url] [WxH] [--touch]`, `scripts/intro.mjs [url] [--speed=] [--gpu]`,
   `scripts/rain.mjs [url] [--gpu]`, `scripts/ui.mjs [url] [WxH] [--touch]` (all three sizes by
@@ -315,6 +347,14 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   the old entrance shot that faded the player out during the reaction.
 
 ## Known Issues
+- Escape: the bundle is ~1.62 MB, above Vite's 1.5 MB warning (a warning only; code-split
+  later if load time matters). Bookshelf Maze is ~95k triangles, mostly individual book
+  spines; frame times here are software-rendered (70–170 ms) and say nothing about a real
+  Chromebook — check there first, and merge/simplify shelf books if it is slow.
+- Escape has not been played by a person yet: patrol timing, detection speed and how often
+  students choose to hide were tuned by the bot and Claude's scripted runs only.
+- Never round-trip source files through Windows PowerShell 5.1 `Get-Content`/`Set-Content`:
+  it read UTF-8 Japanese as ANSI and corrupted Reception's title once (fixed).
 - 2026-11-07, on Nolans-MacBook: 7 e2e specs fail on this change and on `main` alike
   (beacon "backwards input cancels" and "stairs beacon", story "returning from the
   missing-ghosts wall", tapmove "stairs taps", "floor taps", "camera drags", wing
@@ -347,6 +387,12 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   because `jump` skips the earlier answers.
 
 ## Next Steps
+000000. Escape on a real Chromebook with students: frame rate in the Bookshelf Maze; real
+   speech for "Where are you?"; do students hide because it helps (not only when told)? Is
+   detection too fast or too slow (`detection(range, fillTime)` per section in
+   `src/game/escape/sections/library/*.ts`)? Do they discover haunting without the tips?
+- Escape sections 4–9 (Research Library, Restricted Archives) per `docs/escape-mode.md`;
+  the data model already has room for light zones and moving hides.
 00000. With students: do the preposition labels in close-ups turn the search into word matching
    (picking the label that matches the clue's word without thinking about the place)? If so,
    consider labels only after the first miss. And is the Japanese noun read, and does it help?

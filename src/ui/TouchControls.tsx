@@ -3,6 +3,7 @@ import { useGame } from "../game/store";
 import { director } from "../game/director";
 import { rt } from "../game/runtime";
 import { WORLD } from "../game/world/world";
+import { escapeCommands, getEscape, useEscape } from "../game/escape/session";
 
 const RADIUS = 52;
 
@@ -72,7 +73,9 @@ export function TouchControls() {
   const screen = useGame((s) => s.screen);
   const phase = useGame((s) => s.phase);
   const focus = useGame((s) => s.focusId);
-  if (!touch || screen !== "game") return null;
+  if (!touch) return null;
+  if (screen === "escape") return <EscapeTouchControls />;
+  if (screen !== "game") return null;
   return (
     <>
       {phase === "explore" && <Joystick />}
@@ -83,4 +86,50 @@ export function TouchControls() {
       )}
     </>
   );
+}
+
+/** Keep held touch input live, including a sprint press while the stick is stationary. */
+function EscapeTouchControls() {
+  const enabled = useEscape((s) => Boolean(s.run && s.run.status === "playing" && !s.run.english && !s.paused && !s.card));
+  const settingsOpen = useGame((s) => s.settingsOpen);
+  const sprint = useRef(false);
+  useEffect(() => {
+    if (!enabled || settingsOpen) return;
+    let frame = 0;
+    let wasActive = false;
+    let sent = { x: NaN, z: NaN, sprint: false };
+    const tick = () => {
+      const s = getEscape();
+      if (!s.paused && !s.run?.english && rt.joy.active) {
+        // Send only when the stick or sprint actually changes (each command re-renders the HUD).
+        const next = { x: rt.joy.x, z: -rt.joy.y, sprint: sprint.current };
+        if (!wasActive || next.sprint !== sent.sprint || Math.hypot(next.x - sent.x, next.z - sent.z) > 0.04) {
+          escapeCommands.move({ x: next.x, z: next.z }, next.sprint);
+          sent = next;
+        }
+        wasActive = true;
+      } else if (wasActive) {
+        escapeCommands.move({ x: 0, z: 0 });
+        wasActive = false;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    const release = () => { sprint.current = false; rt.joy.active = false; rt.joy.x = 0; rt.joy.y = 0; };
+    window.addEventListener("blur", release);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("blur", release);
+      release();
+      if (wasActive) escapeCommands.move({ x: 0, z: 0 });
+    };
+  }, [enabled, settingsOpen]);
+  if (!enabled || settingsOpen) return null;
+  return <>
+    <Joystick />
+    <button className="secondary escape-sprint ui" data-testid="escape-sprint"
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sprint.current = true; }}
+      onPointerUp={() => { sprint.current = false; }} onPointerCancel={() => { sprint.current = false; }}
+      onLostPointerCapture={() => { sprint.current = false; }}>Sprint</button>
+  </>;
 }
