@@ -75,6 +75,14 @@ async function shot(page: Page, x: number, z: number, floor = 0, height = 15) {
   }, pos);
 }
 
+/** Wait until no cue holds the player (taps are ignored while busy or frozen). */
+async function settled(page: Page, timeout = 30_000) {
+  await page.waitForFunction(() => {
+    const s = (window as unknown as { __hh: BrowserApi }).__hh.state();
+    return s.phase === "explore" && !s.busy && !s.player.frozen;
+  }, undefined, { timeout });
+}
+
 async function arrive(page: Page, x: number, z: number, floor = 0, timeout = 90_000) {
   await page.waitForFunction(({ x: px, z: pz, floor: f }) => {
     const s = (window as unknown as { __hh: BrowserApi }).__hh.state();
@@ -201,10 +209,13 @@ test("stairs taps walk up and back down the ramp with the Chapter 2 gate open", 
   expect(up.some((f) => f.floor === 0)).toBe(true);
   expect(up.some((f) => f.floor === 1)).toBe(true);
   for (const f of up.filter((p) => p.y > 0.05 && p.y < 2.75)) expect(f.x).toBeGreaterThan(3.5);
+  // Reaching the landing the first time plays "Follow the glowing circle!", which freezes the
+  // player and ignores taps until it ends.
+  await settled(page);
   await shot(page, 4.8, 0, 1, 13);
   await hook(page, "startTrace");
   await clickWorld(page, 5, 1.4, 0, true);
-  await arrive(page, 2.9, 0, 0, 100_000);
+  await arrive(page, 2.0, 0, 0, 100_000); // just past the stairs beacon ring
   const down = await frames(page);
   expect(down.some((f) => f.stairs && f.y > 0.2 && f.y < 2.6)).toBe(true);
   expect(errors).toEqual([]);
@@ -212,7 +223,14 @@ test("stairs taps walk up and back down the ramp with the Chapter 2 gate open", 
 
 test("floor taps navigate between upstairs rooms through the landing", async ({ page }) => {
   test.setTimeout(240_000);
-  const errors = await ready(page, 5);
+  // Encounter 6 (Music Room): neither the Playroom nor the Bathroom is the current ghost's room,
+  // whose first entry would play its introduction and stop the walk at the door.
+  const errors = await ready(page, 6);
+  // A real player climbs the stairs first, and the first landing visit plays its arrival cue
+  // (freezing the player, cancelling any path). Let it play now, not mid-route.
+  await hook(page, "teleport", 7, 0, 1);
+  await page.waitForFunction(() => (window as unknown as { __hh: BrowserApi }).__hh.state().busy);
+  await settled(page);
   await hook(page, "teleport", -4, -4.8, 1);
   await shot(page, 0, -3.7, 1, 20);
   await hook(page, "startTrace");
@@ -239,7 +257,9 @@ test("camera drags do not walk and WASD immediately interrupts a tap path", asyn
   await page.mouse.down();
   await page.mouse.move(p.x + 110, p.y + 30, { steps: 12 });
   await page.mouse.up();
-  await page.waitForFunction((yaw) => Math.abs((window as unknown as { __hh: BrowserApi }).__hh.state().cameraYaw - yaw) > 0.05, before.cameraYaw);
+  // The story camera is automatic (drags no longer turn it); a drag must neither walk nor
+  // set a destination.
+  await page.waitForTimeout(400); // timed: give a wrongly-started walk frames to show
   const afterDrag = await tapState(page);
   expect(distance(before.player, afterDrag.player)).toBeLessThan(0.05);
   expect(afterDrag.player.destination).toBeNull();

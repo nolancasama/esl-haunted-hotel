@@ -1055,3 +1055,21 @@ searches on a clue (once per round). Kept as `?mode=practice`.
 - **Rejected:** raising the test's 0.4 m continuity limit (hides the bug); bounded simulation
   substeps (larger change for the same result). The ramp is entered only at its ends (the
   banisters close its sides), so following it directly causes no jump.
+
+## 2026-11-29 — A stairs tap going down stops past the stairs beacon
+
+- **What:** tapping the stairs from upstairs now walks to just past the stairs beacon's ring
+  (`STAIRS.beacon.x - BEACON_RADIUS - 0.25`, about x 2.0) instead of x 2.9, the ring's centre
+  (`director.tapStairs`).
+- **Why:** while the next room is upstairs, stopping on the ring counts as choosing it, so a
+  student who tapped the stairs to go down was walked straight back up. Decided by the user.
+  Walking onto the ring on purpose still carries them up.
+- **Rejected:** keeping the old stop and changing the test to expect the trip back up.
+
+## 2026-11-29 — Full functional suite only on request
+
+- **What:** while working, run only the affected specs (AGENTS.md test map); the full Tier 1
+  suite runs only when the user asks. For shared/core changes the agent recommends a full run
+  once instead of starting one.
+- **Why:** user choice; a full run takes ~20 minutes and blocks the machine-wide test lock.
+- **Rejected:** always running all of Tier 1 for shared/core changes (the previous rule).

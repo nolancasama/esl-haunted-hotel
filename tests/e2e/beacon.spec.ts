@@ -231,7 +231,9 @@ test("Chapter 2 stairs beacon walks continuously up the ramp to floor 1", async 
   finally { await hook(page, "joy", 0, 0); }
   await page.waitForFunction(() => {
     const p = (window as unknown as { __hh: Api }).__hh.state().player;
-    return p.floor === 1 && p.x > 6.7 && !p.destination;
+    // Off the top step (STAIRS.walk.x1 = 6.4). The first landing arrival plays "Follow the
+    // glowing circle!", which stops the walk right there.
+    return p.floor === 1 && p.x > 6.4 && !p.destination;
   }, null, { timeout: 120_000 });
   const frames = await hook<Frame[]>(page, "stopTrace");
   expect(frames.length).toBeGreaterThan(5);

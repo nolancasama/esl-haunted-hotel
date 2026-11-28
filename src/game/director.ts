@@ -38,7 +38,7 @@ import { LINE_JA } from "../ui/i18n";
 import { captureShot, revealShot, searchShot, standPoint, viewDir } from "../scene/framing";
 import { collidersFor, resolveCollisions } from "./world/collision";
 import { findPath, type NavPoint } from "./world/nav";
-import { beaconSpot, withinBeacon } from "./beacon";
+import { BEACON_RADIUS, beaconSpot, withinBeacon } from "./beacon";
 import { EXIT_END_X, EXIT_START, EXIT_YAW } from "./logic/exitTrack";
 import { cameraRef } from "../scene/CameraRig";
 import { automaticView } from "../scene/automaticCamera";
@@ -2175,7 +2175,9 @@ export const director = {
       return;
     }
     const up = rt.player.floor === 0;
-    walkTo({ x: up ? STAIRS.walk.x1 + 0.6 : STAIRS.walk.x0 - 0.7, z: 0, floor: up ? 1 : 0 });
+    // Going down, stop just past the stairs beacon's ring (centre STAIRS.beacon.x, radius
+    // BEACON_RADIUS): stopping on it would count as choosing it and carry the student back up.
+    walkTo({ x: up ? STAIRS.walk.x1 + 0.6 : STAIRS.beacon.x - BEACON_RADIUS - 0.25, z: 0, floor: up ? 1 : 0 });
   },
 
   tapDoor(id: string) {

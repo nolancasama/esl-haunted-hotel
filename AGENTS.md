@@ -46,7 +46,7 @@ For a localized functional change, use e.g. `npm run e2e -- tests/e2e/title.spec
 
 All current specs remain functional: screenshots accompany layout, state or gameplay assertions. No screenshot-only or FPS-only spec exists to move. Triangle and draw-call checks stay functional. Visual/perf/soak directories may remain absent until they have specs.
 
-Run **all of Tier 1** for changes to shared/core systems: game loop/controller, input and movement, save/progress, speech/audio, scene or level loading, renderer setup, shared UI shell, world/navigation and shared character systems, build configuration or browser test setup. For localized changes, run mapped specs and their direct consumers. The migration's controller owns its final functional acceptance run.
+While making changes, run only the mapped specs and their direct consumers, including for shared/core systems. Run **all of Tier 1** (or any wider tier) only when the user asks for it. When a change touches shared/core systems (game loop/controller, input and movement, save/progress, speech/audio, scene or level loading, renderer setup, shared UI shell, world/navigation, shared character systems, build configuration or browser test setup), say once that a full run would be worthwhile and leave the choice to the user. The migration's controller owns its final functional acceptance run.
 
 One worker is the default. **`PW_WORKERS=2` is not eligible here**: no qualifying benchmark is recorded. Do not use it until `DESIGN_DECISIONS.md` records identical results, at least 25% faster duration and at most 50% extra CPU work; never use more than two workers.
 

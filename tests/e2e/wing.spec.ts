@@ -162,10 +162,22 @@ test("the wing's doors open by hand; Room 206 needs its key; the mystery ends in
 });
 
 test("finishing Chapter 2 is what opens the wing on this device", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("hh.ch2.v1", "1");
-    localStorage.setItem("hh.guestwing.v1", "1");
-  });
+  test.setTimeout(240_000);
+  // Chapter 2 is playable, but the wing is not yet open.
+  await page.addInitScript(() => localStorage.setItem("hh.ch2.v1", "1"));
+  const errors = await startUpstairs(page);
+  expect((await wing(page)).unlocked).toBe(false);
+  // Finish the chapter and walk out of the front door to the results.
+  await hook(page, "finish");
+  await page.waitForFunction(() => (window as unknown as { __hh: { state(): { sunrise: boolean } } }).__hh.state().sunrise, null, { timeout: 90_000 });
+  await waitPhase(page, "explore", 60_000);
+  await hook(page, "teleport", -8.3, 0);
+  await page.waitForTimeout(400); // timed: the exit track needs a moment before the last step
+  await hook(page, "teleport", -9.2, 0);
+  await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => localStorage.getItem("hh.guestwing.chapter2.v2"))).toBe("1");
+  // It stays open on this device after a reload.
   await boot(page, "&mode=story&intro=0&chapter=2");
   expect((await wing(page)).unlocked).toBe(true);
+  expect(errors).toEqual([]);
 });
