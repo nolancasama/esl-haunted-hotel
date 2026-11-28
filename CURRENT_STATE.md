@@ -1,5 +1,28 @@
 # Current State
 
+## Testing workflow (2026-11-28)
+
+- Migrated to the accepted machine-wide kit (`tests/support/`, unchanged). Preview:
+  **4175**, git worktree **4275**, `PREVIEW_PORT` override; global setup checks current
+  build identity and logs the WebGL renderer. Hardware Chromium is the default;
+  SwiftShader is compatibility-only (`CB_SWIFTSHADER=1`), never a Chromebook proxy.
+- Locked scripts build inside the lock: `e2e` functional, `e2e:visual`, `e2e:perf`,
+  `e2e:full` (including soak), `e2e:compat`; `test:kit` checks the reusable kit.
+  `shots` now aliases `e2e:visual`, fixing its reference to missing
+  `playwright.shots.config.ts`. All 15 specs remain functional because none is solely
+  evidence capture or FPS measurement; visual/perf/soak tiers are currently empty.
+- Existing viewport, timeouts (including long playthrough overrides), retries and
+  failure captures are retained. Both no-emit TypeScript scripts enable
+  `--allowImportingTsExtensions` for the unchanged kit's explicit `.ts` imports.
+  See `AGENTS.md` for the test map. One worker; `PW_WORKERS=2` is not eligible
+  without a recorded benchmark.
+- Functional run 2026-11-28 on the GTX 1080: 96/103 in 20.8 min (1 worker, avg machine CPU 35%). Of the 7 failures, 4 were already failing before (see Known Issues) and 3 fail only on the GPU (see Known Issues).
+  Renderer and run records will be captured in `.tmp/renderer.txt` and
+  `.tmp/test-runs.jsonl`. Earlier SwiftShader results below remain historical;
+  they do not measure Chromebook performance or establish current GPU acceptance.
+- Migration checks: `npm run typecheck` passes; `npm run test:kit` passes 7/7.
+  No browser smoke, full suite, benchmark or visual evidence run was performed.
+
 ## Status
 **2026-11-28 (2): Escape stealth redesign of sections 1–3.** Detectives now turn like people
 (90°/s patrol, stop-and-turn at corners, look-ahead heading, smooth look-arounds, ±70°
@@ -365,6 +388,17 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   the old entrance shot that faded the player out during the reaction.
 
 ## Known Issues
+- **GPU-only e2e failures (2026-11-28, under investigation):** `firstperson.spec.ts:48` (camera is
+  `answerCloseup`, expected `destinationSelection`), `tapmove.spec.ts:191` (a sampled stair step of
+  0.44 m against a 0.4 m limit) and `wing.spec.ts:69` ("walk into g202" stays in `guesthall`) fail
+  every time on the hardware GPU and pass on SwiftShader (`npm run e2e:compat`). Either the game
+  has frame-rate-dependent behaviour that a real Chromebook (much faster than SwiftShader) would
+  also show, or the tests were tuned to SwiftShader speed. Being diagnosed; no game code changed.
+- Unit test `src/game/escape/strategies.test.ts` "balances strategies across seeds 1–20" (from
+  4a57977) takes ~125 s on NolanPC and times out at its 120 s limit; it passes on GitHub's Linux
+  runner. Raise its timeout or shorten the simulation.
+- On the GPU, beacon "backwards input cancels" and "stairs beacon" now pass; story:96 passed
+  alone on the GPU. Still failing on both renderers: tapmove:213, tapmove:227, wing:155.
 - Escape: the bundle is ~1.62 MB, above Vite's 1.5 MB warning (a warning only; code-split
   later if load time matters). Bookshelf Maze is ~95k triangles, mostly individual book
   spines; frame times here are software-rendered (70–170 ms) and say nothing about a real

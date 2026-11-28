@@ -1007,3 +1007,39 @@ searches on a clue (once per round). Kept as `?mode=practice`.
 - Sound presentation subscribes to session events only while Escape is mounted, reuses
   the existing procedural effects, and lowers detective speech pitch. Scene footsteps
   and the simulation remain unchanged. Browser/visual acceptance is still pending.
+
+## 2026-11-28 — Machine-wide browser testing workflow
+
+- Adopted the accepted testing kit unchanged in `tests/support/`, following the
+  Magic Stationery reference. All browser npm scripts acquire the machine-wide lock
+  before building, verify local server identity, log the WebGL renderer and append
+  `.tmp/test-runs.jsonl`. This avoids competing runs and wrong-server results.
+- Preview moved from 4173 (English Adventure's port) to **4175**, or **4275** in
+  a git worktree; `PREVIEW_PORT` overrides it. `BASE_URL` supports an explicit external
+  server, for which the kit skips local build identity comparison.
+- Hardware Chromium (`channel: "chromium"`) is the default. SwiftShader is enabled
+  only with `CB_SWIFTSHADER=1` (including `e2e:compat`), for compatibility or an
+  unavailable GPU. Rejected alternative: SwiftShader as a Chromebook proxy. Its
+  software frame rate is not representative of a real school Chromebook; desktop
+  FPS is a GTX 1080 benchmark, and Chromebook performance remains unmeasured here.
+- Tier projects explicitly select `tests/e2e`, `tests/visual`, `tests/perf` and
+  `tests/soak`. All 15 existing specs remain functional: even screenshot cases
+  assert layout, state or gameplay. No screenshot-only or FPS-only spec was found;
+  no specs or imports moved. Triangle/draw-call checks remain functional.
+- Preserved the 1366 x 768 / scale 1 viewport, 180 s default timeout, existing
+  per-test long timeouts (including 420–600 s playthroughs), CI retry, failure
+  traces/screenshots and server timeout. Historical slow SwiftShader runs do not
+  justify retuning those timeouts during an infrastructure migration.
+- Added tier scripts and `test:kit`; repaired `shots` to alias `e2e:visual` instead
+  of a missing config. Typecheck initially rejected the kit's explicit `.ts`
+  imports (TS5097), so both existing no-emit tsc commands now use
+  `--allowImportingTsExtensions`; the kit and compiler config remain unchanged.
+- Added `AGENTS.md` with the test map and shared/core triggers for all Tier 1.
+  Default one worker; `PW_WORKERS=2` is not eligible without a qualifying recorded
+  benchmark. No worker or GPU-vs-SwiftShader benchmark was run for this migration.
+- Validation: `npm run typecheck` passes after the import-extension flag;
+  `npm run test:kit` passes 7/7. No browser suite run; controller owns functional
+  acceptance and renderer verification. Functional run 2026-11-28 on the GTX 1080: 96/103 in 20.8 min (1 worker, avg machine CPU 35%). Of the 7 failures, 4 were already failing before (see Known Issues) and 3 fail only on the GPU (see Known Issues).
+  No production code or gameplay state machine changed. The kit exposes its
+  semantic state through the read-only `holder` record and `tickets/*.json` queue;
+  its self-tests establish preconditions before asserting outcomes.
