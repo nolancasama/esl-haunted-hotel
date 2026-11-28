@@ -152,7 +152,11 @@ export function Player() {
     const fs = floorState(p.x, p.z, p.floor);
     p.floor = fs.floor;
     p.stairs = fs.stairs;
-    p.y += (fs.y - p.y) * (Math.abs(fs.y - p.y) > 1.5 ? 1 : Math.min(1, dt * 18));
+    // On the ramp, height is the ramp's own height: a smoothed follow lags at high frame
+    // rates and then catches up in one hop after a slow frame. Elsewhere it eases (or snaps
+    // after a teleport) to the floor's height.
+    if (fs.stairs) p.y = fs.y;
+    else p.y += (fs.y - p.y) * (Math.abs(fs.y - p.y) > 1.5 ? 1 : Math.min(1, dt * 18));
     rt.view.floor = p.floor;
     if (speed > 0.2) {
       const target = Math.atan2(p.vx, p.vz);

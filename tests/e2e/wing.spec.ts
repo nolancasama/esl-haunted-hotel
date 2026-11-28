@@ -113,12 +113,21 @@ test("the wing's doors open by hand; Room 206 needs its key; the mystery ends in
     await expect.poll(async () => (await wing(page)).doorsOpen, { message: room }).toContain(room);
     await settle(page, 4);
     const into = await hook<{ x: number; z: number }>(page, "objectInfo", `${room}.window`);
-    // Walk through the open door with the keyboard (W is "away from the camera").
-    await hook(page, "setYaw", into.z < 0 ? 0 : Math.PI, 0.55);
-    await page.keyboard.down("KeyW");
-    await expect.poll(async () => (await wing(page)).room, { timeout: 8000, message: `walk into ${room}` }).toBe(room);
-    await page.waitForTimeout(500);
-    await page.keyboard.up("KeyW");
+    // Walk through the open door with the keyboard. The hallway camera holds yaw 0 (looking
+    // north), so W walks into north rooms and S into south ones; forcing the yaw would be
+    // eased back by the automatic camera mid-walk.
+    await expect.poll(async () => {
+      const yaw = (await hook<{ cameraYaw: number }>(page, "state")).cameraYaw;
+      return Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
+    }, { message: `hallway camera settled before ${room}` }).toBeLessThan(0.05);
+    const key = into.z < 0 ? "KeyW" : "KeyS";
+    await page.keyboard.down(key);
+    try {
+      await expect.poll(async () => (await wing(page)).room, { timeout: 8000, message: `walk into ${room}` }).toBe(room);
+      await page.waitForTimeout(500);
+    } finally {
+      await page.keyboard.up(key);
+    }
     await page.waitForTimeout(900);
     await page.screenshot({ path: path.join(shotDir, `${room}.png`) });
   }

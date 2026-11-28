@@ -388,17 +388,20 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   the old entrance shot that faded the player out during the reaction.
 
 ## Known Issues
-- **GPU-only e2e failures (2026-11-28, under investigation):** `firstperson.spec.ts:48` (camera is
-  `answerCloseup`, expected `destinationSelection`), `tapmove.spec.ts:191` (a sampled stair step of
-  0.44 m against a 0.4 m limit) and `wing.spec.ts:69` ("walk into g202" stays in `guesthall`) fail
-  every time on the hardware GPU and pass on SwiftShader (`npm run e2e:compat`). Either the game
-  has frame-rate-dependent behaviour that a real Chromebook (much faster than SwiftShader) would
-  also show, or the tests were tuned to SwiftShader speed. Being diagnosed; no game code changed.
+- **GPU-only e2e failures (2026-11-29, mostly fixed, uncommitted):** `firstperson.spec.ts:48`
+  and `wing.spec.ts:69` were outdated tests (the answer close-up and the automatic hallway
+  camera); both tests were updated and now pass on the GPU. `tapmove.spec.ts:191`'s 0.44 m stair
+  hop was a real frame-rate bug: height now follows the ramp directly (`Player.tsx`, see
+  DESIGN_DECISIONS 2026-11-29), and the climb up now passes its continuity check on the GPU. The
+  test then times out on its next step, a touch tap from upstairs to walk back down; this part
+  was never reached on the GPU before, and is probably the same upstairs-tap problem as
+  tapmove:213/227. On SwiftShader it now times out with or without the fix (machine CPU ~92%
+  during those runs), so it is not caused by the fix. Next: diagnose upstairs taps.
 - Unit test `src/game/escape/strategies.test.ts` "balances strategies across seeds 1–20" (from
   4a57977) takes ~125 s on NolanPC and times out at its 120 s limit; it passes on GitHub's Linux
   runner. Raise its timeout or shorten the simulation.
 - On the GPU, beacon "backwards input cancels" and "stairs beacon" now pass; story:96 passed
-  alone on the GPU. Still failing on both renderers: tapmove:213, tapmove:227, wing:155.
+  alone on the GPU. Still failing on both renderers: tapmove:213, tapmove:227, wing:164 (was :155).
 - Escape: the bundle is ~1.62 MB, above Vite's 1.5 MB warning (a warning only; code-split
   later if load time matters). Bookshelf Maze is ~95k triangles, mostly individual book
   spines; frame times here are software-rendered (70–170 ms) and say nothing about a real

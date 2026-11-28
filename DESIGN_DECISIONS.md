@@ -1043,3 +1043,15 @@ searches on a clue (once per round). Kept as `?mode=practice`.
   No production code or gameplay state machine changed. The kit exposes its
   semantic state through the read-only `holder` record and `tickets/*.json` queue;
   its self-tests establish preconditions before asserting outcomes.
+
+## 2026-11-29 — Player height follows the stairs ramp exactly
+
+- **What:** on the stairs, `rt.player.y` is set to the ramp height directly
+  (`src/scene/Player.tsx`); off the stairs it still eases to the floor height (snapping
+  after teleports).
+- **Why:** the old `dt * 18` follow lagged behind the ramp at high frame rates, then caught
+  up in one step after a slow frame (a 0.44 m hop, reproduced from the movement code). Any
+  fast device with an occasional hitch, like a Chromebook, could show it.
+- **Rejected:** raising the test's 0.4 m continuity limit (hides the bug); bounded simulation
+  substeps (larger change for the same result). The ramp is entered only at its ends (the
+  banisters close its sides), so following it directly causes no jump.

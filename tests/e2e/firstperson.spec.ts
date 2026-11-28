@@ -63,7 +63,11 @@ test("hiding goes first person; Move picks in the overhead view and relocates in
   const target = (await snapshot(page))!.reachable.find((spot) => spot.id === "bedroom.bed.on")!;
   expect(target).toBeTruthy();
   await page.getByTestId(`hs-spot-${target.id}`).click();
-  expect((await camera(page)).mode).toBe("destinationSelection");
+  // Choosing a destination opens its English question in the answer close-up; the ghost
+  // only travels once the answer is accepted.
+  await until(page, "destination English", snapshot, (s) => s?.english?.spotId === target.id);
+  await until(page, "answer close-up", camera, (c) => c.mode === "answerCloseup");
+  expect((await snapshot(page))!.ghost.transit).toBeFalsy();
   await page.getByTestId("hs-word-on").click();
   await until(page, "relocation started", snapshot, (s) => Boolean(s?.ghost.transit));
   await until(page, "third-person follow", camera, (c) => c.mode === "relocating");
