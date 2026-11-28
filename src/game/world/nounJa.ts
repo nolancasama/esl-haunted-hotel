@@ -14,6 +14,7 @@ export const NOUN_JA: Record<string, string> = {
   box: "はこ",
   chair: "いす",
   clock: "とけい",
+  cupboard: "戸棚（とだな）",
   desk: "つくえ",
   drum: "たいこ",
   horse: "もくば（おもちゃの うま）",

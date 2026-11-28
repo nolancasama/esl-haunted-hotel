@@ -3,7 +3,7 @@ import { keys, keyboardMove } from "../../input/keyboard";
 import { getGame, setGame } from "../store";
 import {
   activate, answerEnglish, cancelHide, createRun, leaveHide, moveTo, nextSection, requestHide,
-  restartSection, setMoveInput, step, stop, takeEvents
+  restartSection, setMoveInput, step, stop, takeEvents, TICK
 } from "./run";
 import type { CommandResult, EscapeEvent, Point, RunState } from "./types";
 
@@ -251,6 +251,13 @@ if (typeof window !== "undefined" && new URLSearchParams(location.search).has("e
   Object.assign(window, {
     __escape: () => JSON.parse(JSON.stringify({ run: getEscape().run, card: getEscape().card, message: getEscape().message })),
     escCommand: (name: keyof typeof escapeCommands, ...args: unknown[]) => (escapeCommands[name] as (...a: unknown[]) => CommandResult)(...args),
-    escTimeScale: (n: number) => { timeScale = Math.max(0, n); }
+    escTimeScale: (n: number) => { timeScale = Math.max(0, n); },
+    // Keep route timings independent of render frames while fades and UI still render.
+    escTick: () => {
+      const { run, paused } = getEscape();
+      if (!run || paused || timeScale !== 0 || getGame().settingsOpen) return;
+      step(run, TICK);
+      drain(run);
+    }
   });
 }

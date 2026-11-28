@@ -1,3 +1,4 @@
+import { resetDetectiveTurn } from "./detective";
 import { accept, prompt } from "./english";
 import { distance } from "./geometry";
 import { findPath } from "./nav";
@@ -65,6 +66,7 @@ export function answerEnglish(run: RunState, alternatives: readonly string[]): C
     d.checkingHide = hide.id; d.target = { ...hide.approach };
     d.path = []; d.mode = "investigate"; d.elapsed = 0;
     d.distractionId = null; d.distractionPriority = -1;
+    resetDetectiveTurn(d);
     run.events.push({ type: "detectiveMode", detectiveId: d.id, mode: d.mode });
   }
   run.events.push({ type: "hidden", hideId: hide.id });
@@ -97,7 +99,8 @@ export function resolveHideChecks(run: RunState): void {
     d.checkingHide = null;
     if (run.ghost.hidden !== hide.id) continue;
     leaveHide(run);
-    d.stunned = 1.5; d.resumePursue = true; d.mode = "suspicious";
+    d.stunned = 1.5; d.resumePursue = true; d.mode = "suspicious"; d.elapsed = 0;
+    resetDetectiveTurn(d);
     d.target = { ...hide.approach }; d.lastSeen = { ...hide.approach }; d.path = [];
     run.events.push({ type: "flushedOut", hideId: hide.id, detectiveId: d.id },
       { type: "detectiveMode", detectiveId: d.id, mode: d.mode },

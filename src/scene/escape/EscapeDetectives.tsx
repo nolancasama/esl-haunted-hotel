@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { audio } from "../../audio/audio";
 import { sightRange, visibilityPolygon } from "../../game/escape/vision";
 import { getEscape } from "../../game/escape/session";
-import type { DetectiveMode, DetectiveState } from "../../game/escape/types";
+import type { DetectiveMode, DetectiveState, Point } from "../../game/escape/types";
 import { rt } from "../../game/runtime";
 import { HumanFigure, useHumanFigure } from "../HumanFigure";
 import { badgeAspect, badgeTexture } from "./labels";
@@ -33,7 +33,7 @@ function footstep(x: number, z: number, loud: boolean) {
   audio.play("step", { gain, pan });
 }
 
-function Cone({ index }: { index: number }) {
+function Cone({ index, cones }: { index: number; cones: Point[][] }) {
   const mesh = useRef<THREE.Mesh>(null);
   const edge = useRef<THREE.LineLoop>(null);
   const material = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ffe9a0", transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), []);
@@ -55,6 +55,7 @@ function Cone({ index }: { index: number }) {
     if (refresh.current < 0.066) return;
     refresh.current = 0;
     const polygon = visibilityPolygon(run.section, d, sightRange(run.section, d));
+    cones[index] = polygon;
     const shape = new THREE.Shape(polygon.map((p) => new THREE.Vector2(p.x, -p.z)));
     const old = mesh.current.geometry;
     mesh.current.geometry = new THREE.ShapeGeometry(shape);
@@ -62,7 +63,7 @@ function Cone({ index }: { index: number }) {
     const oldEdge = edge.current.geometry;
     edge.current.geometry = new THREE.BufferGeometry().setFromPoints(polygon.map((p) => new THREE.Vector3(p.x, 0.03, p.z)));
     oldEdge.dispose();
-  });
+  }, -1);
   return <>
     <mesh ref={mesh} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.022, 0]} material={material} renderOrder={5} />
     <lineLoop ref={edge} material={edgeMat} renderOrder={6} />
@@ -183,11 +184,11 @@ function DetectiveFigure({ index }: { index: number }) {
   return <HumanFigure rig={rig} />;
 }
 
-export function EscapeDetectives({ count, sectionId }: { count: number; sectionId: string }) {
+export function EscapeDetectives({ count, sectionId, cones }: { count: number; sectionId: string; cones: Point[][] }) {
   return <group key={sectionId}>
     {Array.from({ length: count }, (_, i) => <group key={i}>
       <DetectiveFigure index={i} />
-      <Cone index={i} />
+      <Cone index={i} cones={cones} />
       <Overhead index={i} />
     </group>)}
   </group>;

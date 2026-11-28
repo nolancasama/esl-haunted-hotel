@@ -1,14 +1,14 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { EscapeSection, Obstacle, Side } from "../../game/escape/types";
+import type { EscapeSection, Point, Side } from "../../game/escape/types";
 import { getEscape } from "../../game/escape/session";
 import { floorTexture, nightWindowTexture, wallTexture, type FloorStyle, type WallStyle } from "../textures";
 import { glowSpriteMaterial } from "../materials";
 import { PartBuilder } from "../partBuilder";
 import { buildProp, isFadeable } from "./props";
-import { covers, NEAR_WALL_H, WALL_H } from "./framing";
+import { covers, coversDetective, NEAR_WALL_H, WALL_H } from "./framing";
 import { escapeTap } from "./input";
 
 /** Each section's own palette: the Library is warmer and greener than the hotel. */
@@ -176,19 +176,22 @@ function Windows({ section }: { section: EscapeSection }) {
 }
 
 /** All props: low ones merged into one draw, tall sight-blockers one mesh each (they fade). */
-function Props({ section }: { section: EscapeSection }) {
+function Props({ section, cones }: { section: EscapeSection; cones: readonly Point[][] }) {
   const built = useMemo(() => {
     const low: THREE.BufferGeometry[] = [];
     const glow: THREE.BufferGeometry[] = [];
-    const tall: { o: Obstacle; geometry: THREE.BufferGeometry; material: THREE.MeshLambertMaterial }[] = [];
+    const tall: { id: string; bounds: THREE.Box3; geometry: THREE.BufferGeometry; material: THREE.MeshLambertMaterial }[] = [];
     const lamps: [number, number, number][] = [];
     section.obstacles.forEach((o, i) => {
       const p = buildProp(o, i + 1);
       if (!p) return;
       if (p.glow) glow.push(p.glow);
       lamps.push(...p.lamps);
-      if (isFadeable(o)) tall.push({ o, geometry: p.solid, material: new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true }) });
-      else low.push(p.solid);
+      if (isFadeable(o)) {
+        p.solid.computeBoundingBox();
+        tall.push({ id: o.id, bounds: p.solid.boundingBox!, geometry: p.solid,
+          material: new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true }) });
+      } else low.push(p.solid);
     });
     return {
       low: low.length ? mergeGeometries(low) : null,
@@ -202,27 +205,40 @@ function Props({ section }: { section: EscapeSection }) {
     propFade.clear();
   }, [built]);
   const lowMat = useMemo(() => new THREE.MeshLambertMaterial({ vertexColors: true }), []);
+  // Depth-only pre-pass for faded shelves: only their front faces blend, so the books inside
+  // do not show through each other as a smear. Drawn after cones/rings (renderOrder 5-9).
+  // Transparent so three.js queues it with the cones (an opaque one would draw before them).
+  const depthMat = useMemo(() => new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }), []);
+  const depthMeshes = useRef<(THREE.Mesh | null)[]>([]);
   const glowMat = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), []);
   const lampMat = useMemo(() => glowSpriteMaterial("#ffd98a", 0.5), []);
   const camera = useThree((s) => s.camera);
   useFrame((_, dt) => {
     const run = getEscape().run;
-    if (!run) return;
-    const watched = [{ x: run.ghost.x, z: run.ghost.z, y: Math.max(0.45, run.ghost.y + 0.4) },
-      ...run.detectives.map((d) => ({ x: d.x, z: d.z, y: 1.0 }))];
+    if (!run || run.section.id !== section.id) return;
+    const { ghost, detectives } = run;
+    const ghostHeight = Math.max(0.45, ghost.y + 0.4);
     const k = 1 - Math.exp(-Math.min(dt, 0.1) * 8);
-    for (const t of built.tall) {
-      const covering = watched.some((p) => covers(camera.position, t.o, p, p.y));
-      const current = propFade.get(t.o.id) ?? 1;
+    for (let ti = 0; ti < built.tall.length; ti++) {
+      const t = built.tall[ti];
+      let covering = covers(camera.position, t.bounds, ghost, ghostHeight);
+      for (let i = 0; i < detectives.length && !covering; i++) {
+        covering = coversDetective(camera.position, t.bounds, detectives[i], cones[i]);
+      }
+      const current = propFade.get(t.id) ?? 1;
       const next = current + ((covering ? 0.22 : 1) - current) * k;
-      propFade.set(t.o.id, next);
+      propFade.set(t.id, next);
       t.material.opacity = next;
       t.material.depthWrite = next > 0.98;
+      const depth = depthMeshes.current[ti];
+      if (depth) depth.visible = next <= 0.98;
     }
   });
   return <group>
     {built.low && <mesh geometry={built.low} material={lowMat} />}
-    {built.tall.map((t) => <mesh key={t.o.id} geometry={t.geometry} material={t.material} />)}
+    {built.tall.map((t, i) => <mesh key={`${t.id}-depth`} ref={(m) => void (depthMeshes.current[i] = m)}
+      geometry={t.geometry} material={depthMat} renderOrder={10} visible={false} />)}
+    {built.tall.map((t) => <mesh key={t.id} geometry={t.geometry} material={t.material} renderOrder={11} />)}
     {built.glow && <mesh geometry={built.glow} material={glowMat} />}
     {built.lamps.map((p, i) => <sprite key={i} material={lampMat} position={p} scale={[0.7, 0.7, 1]} />)}
   </group>;
@@ -241,13 +257,13 @@ function Lights({ section }: { section: EscapeSection }) {
   </>;
 }
 
-export function Room({ section }: { section: EscapeSection }) {
+export function Room({ section, cones }: { section: EscapeSection; cones: readonly Point[][] }) {
   return <group>
     <Lights section={section} />
     <Floor section={section} />
     <Walls section={section} />
     <Windows section={section} />
     <Doors section={section} />
-    <Props section={section} />
+    <Props section={section} cones={cones} />
   </group>;
 }

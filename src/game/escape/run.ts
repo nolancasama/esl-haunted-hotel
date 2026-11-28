@@ -119,8 +119,14 @@ function atExit(run: RunState): boolean {
 }
 
 function tutorials(run: RunState): void {
+  const previouslyShown = run.tutorialsShown.length;
   for (const tutorial of run.section.tutorials) {
     if (run.tutorialsShown.includes(tutorial.id)) continue;
+    if (tutorial.afterHide && (!run.stats.hidesUsed || run.ghost.hidden)) continue;
+    if (tutorial.after) {
+      const prerequisite = run.tutorialsShown.indexOf(tutorial.after);
+      if (prerequisite < 0 || prerequisite >= previouslyShown) continue;
+    }
     const active = tutorial.trigger === "move" ? run.ghost.moving : tutorial.trigger === "vision" ? run.time >= 1 :
       tutorial.trigger === "hide" ? run.section.hides.some(h => distance(run.ghost, h.approach) <= 1.4) :
       tutorial.trigger === "distraction" ? run.section.distractions.some(d => distance(run.ghost, d.stand) <= d.activationRange) :

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { EscapeSection, Obstacle, Point } from "../../game/escape/types";
+import type { EscapeSection, Point } from "../../game/escape/types";
 
 /**
  * Escape camera geometry, renderer-free so it can be unit tested.
@@ -70,22 +70,30 @@ export function followTarget(section: EscapeSection, ghost: Point, zoomedIn: boo
 }
 
 const ray = new THREE.Ray();
-const box = new THREE.Box3();
+const target = new THREE.Vector3();
 const hit = new THREE.Vector3();
 
-/**
- * Does this obstacle cover `point` (at height y) as seen from the camera? A 3D ray-box test
- * against the obstacle's bounding box (turned boxes use their footprint as stored: rotY is 0
- * for every Library prop; a rotated prop would use its axis-aligned bound).
- */
-export function covers(camera: THREE.Vector3, o: Obstacle, point: Point, y: number): boolean {
-  const target = new THREE.Vector3(point.x, y, point.z);
-  const dir = target.clone().sub(camera);
-  const length = dir.length();
-  ray.set(camera, dir.divideScalar(length));
-  box.min.set(o.x - o.w / 2, 0, o.z - o.d / 2);
-  box.max.set(o.x + o.w / 2, o.height, o.z + o.d / 2);
+/** Does this prop's world-space box lie between the camera and the target? */
+export function covers(camera: THREE.Vector3, box: THREE.Box3, point: Point, y: number): boolean {
+  target.set(point.x, y, point.z);
   if (box.containsPoint(target)) return false;
+  ray.origin.copy(camera);
+  ray.direction.subVectors(target, camera);
+  const length = ray.direction.length();
+  if (length <= 0.05) return false;
+  ray.direction.divideScalar(length);
   const at = ray.intersectBox(box, hit);
-  return Boolean(at) && camera.distanceTo(hit) < length - 0.05;
+  return at !== null && camera.distanceToSquared(hit) < (length - 0.05) ** 2;
+}
+
+/** Check the body, the cone origin and representative points across the already clipped fan. */
+export function coversDetective(camera: THREE.Vector3, box: THREE.Box3, detective: Point, cone?: readonly Point[]): boolean {
+  if (covers(camera, box, detective, 1) || covers(camera, box, detective, 0.03)) return true;
+  if (!cone || cone.length < 2) return false;
+  // Sample both flanks and the middle with a fixed budget, independent of cone tessellation.
+  for (let i = 0; i <= 4; i++) {
+    const point = cone[1 + Math.round((cone.length - 2) * i / 4)];
+    if (covers(camera, box, point, 0.03)) return true;
+  }
+  return false;
 }

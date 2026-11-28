@@ -91,9 +91,9 @@ ghost position give identical detective decisions.
 - Collision: ghost radius 0.3 m, circle-vs-box slide against `blocksMove` obstacles and walls.
 - Camera: fixed elevated three-quarter per section, gently following the ghost inside a
   clamped box, framing the whole room width at 1366x768 and 1024x600. Pitch ~50° for
-  rooms, **(added) ~62° for the Bookshelf Maze** so aisles read from above. Camera-side walls
-  fade (reuse `wallFade` approach); **(added)** any tall obstacle between camera and ghost
-  or a detective fades to ~25%.
+  rooms, **(added) ~62° for the Bookshelf Maze** so aisles read from above. The
+  camera-side wall is cut away. Tall props that cover the ghost, a detective or
+  sampled points on a detective's floor cone fade to about 22% opacity.
 
 ## 4. Detection and detectives
 
@@ -105,20 +105,29 @@ ghost position give identical detective decisions.
   colour by mode: pale yellow patrol, orange suspicious/investigate/search, red pursue.
   This is the main readability tool for children; flashlight beams are decorative.
 - Detection meter per detective 0→1, only while seen in-cone with LOS. Fill time at 4 m:
-  ~1.8 s (S1), ~1.4 s (S2), ~1.2 s (S3); faster when near, ×1.5 when sprinting. Drains at
-  0.5/s when unseen. ≥0.35 → *suspicious* (stops, turns toward the sighting, "?" icon,
-  slows). 1.0 → *pursue* ("!" + line "Hey! A ghost!").
+  1.44 s (S1), 1.27 s (S2), 1.10 s (S3). Distance multiplies gain by
+  `clamp(4 / distance, 0.96, 1.10)`, for 1.0–1.5 s at 2–6 m while walking.
+  Sprinting multiplies gain by 1.5. The meter drains at 0.5/s when unseen.
+  ≥0.35 → *suspicious* (stops, turns toward the sighting, shows "?", observes
+  for at least 2.5 s after the last sight). 1.0 → *pursue* ("!" + line "Hey! A ghost!").
 - Noise: walking makes none; sprinting emits loudness radius 3.5 m every 0.5 s. Heard noise
-  → suspicious, turn toward the blurred point, walk a few steps toward it.
+  → suspicious, turn toward the blurred point, then walk up to 2 m toward it.
 - Pursue: chase the last *seen* point (updated only while LOS). LOS lost for 1.2 s →
-  *search*: go to last-known point, look around ~4 s, → *return* to the nearest patrol step.
+  *search*: go to the last seen point, sweep left and right ±70° around the arrival
+  heading for 4 s, then *return* to the nearest patrol step.
 - Capture: during *pursue* with LOS, within 0.7 m. Presentation is playful: detective
   "Gotcha!", ghost puff + giggle, short "Caught! Try again" card, then restart the current
   section from its checkpoint (all detectives/distractions reset). Never restart the area.
 - Priority: pursue > distraction (by `priority`) > noise/suspicion > patrol.
-- Patrols are fixed waypoint loops with pauses and scripted look yaws; no randomness except
-  ±10% pause jitter from the seeded RNG. Detectives never overlap (simple 0.8 m separation;
-  the later one waits).
+- The body, lantern and sight cone use the same simulation yaw. Turns take the shortest
+  arc and ease to an exact stop in the last 10°. Turn rates are 90°/s for patrol, pause
+  and return, 120°/s for suspicion, 150°/s for investigation, 70°/s for search and
+  270°/s for pursuit. Walking aims 0.65 m along the path, or at its end if closer.
+  Heading changes under 4° are ignored. Errors over 35° trigger an in-place turn.
+- Patrols are fixed waypoint loops with seeded ±10% pause jitter. At a pause, the detective
+  turns through the scripted looks in order, splitting any remaining pause time evenly
+  between looks. If the turns take longer than the pause, it extends until the last turn
+  finishes. Detectives use 0.8 m separation when crossing paths.
 - Each detective is the shared `HumanFigure` detective rig with a distinct coat/hat colour
   and a flashlight cone mesh (no shadow-casting lights).
 
@@ -152,57 +161,86 @@ ghost position give identical detective decisions.
 
 Click (or E when in range and no hide closer) to activate within `activationRange`.
 Emits a distraction stimulus to detectives within `soundRadius` whose mode is below
-pursue; the highest-priority one walks to a stand point next to the object, inspects for
-`duration` ("What was that?" / "Hmm, just a bell."), then returns. Cooldown and uses
-enforced; an object on cooldown shows a dimmed icon with a ring timer. Feedback: object
-animation, a floor ripple ring showing `soundRadius`, the detective's "?!" and line.
+pursue. Each detective responds to its highest-priority stimulus with “What was that?”
+and a 0.4 s notice pause. It turns toward the source, walks to the stand point with
+in-place turns where needed, then turns to face the object. It inspects with a ±30°
+sweep at up to 45°/s for `duration` before returning to the nearest patrol step.
+A `glance` response skips the walk. Sight range and the drawn floor cone are halved
+throughout the investigation.
 
-**(changed 2026-11-28)** On arrival the detective faces the haunted object, and while it
-investigates a haunt its sight range is halved (`sightRange`; the floor cone shrinks too).
+An active object cannot be triggered again. Cooldown and uses are enforced independently
+of the detective's travel and inspection time. An object on cooldown shows a dimmed icon
+with a ring timer. Activation animates the object and shows a floor ripple for `soundRadius`.
 
-Library distractions: service bell (S1, reach 2.5 m), desk radio or table lamp click (S2), wobbling /
+Library distractions: service bell (S1, reach 2.5 m), desk radio (S2, reach 1.5 m), wobbling /
 falling books on selected shelves (S3, `activationRange` 7 m — "remote haunting", cooldown
 8 s, 3 uses each). Books that fell are reset on section restart.
 
 ## 7. Sections 1–3 (implemented now)
 
-Rooms are separate scenes connected by matching doors **(changed: not one continuous world
-— keeps draw calls and nav small on Chromebooks; consistency comes from matched door sides
-and a walk-through-door transition)**. Coordinates: x right, z toward the camera (bottom
-wall = camera side), origin room centre.
+Rooms are separate scenes connected by matching doors. Each route moves between
+short stretches of ordinary cover and designated English hides. A patrol can see
+behind a shelf after passing its end. Tables, benches, chairs and low shelves block
+movement and allow sight through the aisle. A *by* hide needs a recess between
+tall sight blockers or between tall furniture and a wall. The furniture must screen
+the hiding point from the patrol aisle. An *on* hide needs a reachable perch above
+1.4 m to conceal the ghost. Across the three rooms, players can practise *in*,
+*on*, *under* and *by*. The beginner routes target 1–2, 2–3 and 3–4 hide interactions
+respectively. Each room offers more hiding places than its route uses.
 
-**S1 Reception** (18 × 12 m). Enter left wall (x=−9, z=0), exit right wall (x=+9, z=−2).
-Reception counter (tall, blocks sight, 4 × 1 m) centre; service bell on its corner (bell
-range 1.5 m, sound radius 9 m — reaches the whole room). Waiting chairs (rows of 3, low),
-two small tables (hide *under the table*), storage boxes near the left-top (*in the box*),
-a chair cluster (*by the chair*), bookshelves and cabinets along the top wall (tall), desk
-(*by the desk*: behind the counter's far side). One detective, loop around the counter that
-passes in front of the exit every ~12 s with a 2.5 s pause facing the entrance side.
-Tutorials (once each, one line, non-blocking): move → stay out of the light cone → hide
-(first time near a hide) → haunt the bell (first time near it) → the exit glows.
-Vocabulary: by the desk, in the box, under the table, by the chair.
+**S1 Reception** (18 × 12 m, left to right). The entrance cabinet gives the player a
+place to watch the detective. Approach the tall counter from the cabinet's north side.
+The counter screens the box approach from the detective's east lookout. The detective
+walks west along the public aisle and turns into the box approach, so the player says
+*in the box* before the sweep. When the detective passes, haunt the service bell on
+the public side of the counter and go around its north end. The final stretch runs
+across open floor to the exit. The detective's circuit lasts about 28–30 s, including
+the east lookout, the west sweep and a second west-facing look from the middle.
+Tutorial lines cue watching, moving behind the counter, hiding, haunting and exiting
+in that order.
 
-**S2 Reading Room** (20 × 14 m). Enter left (x=−10, z=+2), exit top wall (x=+4, z=−7).
-Three rows of reading tables (low; *under the table*) with benches and chairs (*by the
-chair*), low shelves (block move, not sight) and two tall shelf islands (block sight),
-windows on the top wall with window seats (*by the window*), storage baskets (*in the
-basket*). Desk radio distraction (range 1.5 m, radius 7 m). Two detectives: A walks the
-left/centre table aisles (long loop), B patrols the top wall in front of the exit with a
-look-out pause; their timings leave a safe 4–6 s gap at the exit every cycle. The direct
-sprint line to the exit must cross both cones at least once per cycle, so table-to-table
-hiding is the intended play.
-Vocabulary: under the table, by the chair, in the basket, by the window.
+Hiding places: *in the box* by the counter, *under the table* by the waiting
+shelves, and *by the cupboard* in the recess on the counter's far side.
 
-**S3 Bookshelf Maze** (20 × 16 m). Enter bottom wall (x=−6, z=+8), exit right wall
-(x=+10, z=−5). Five long rows of tall shelves (block sight) with two cross passages,
-storage boxes (*in the box*), reading desks (*under the desk*), shelf ends (*by the
-bookshelf*), and low library steps beside one short shelf whose top is a hide (*on the
-shelf*, y ≥ 1.5). Two routes: a short central-aisle route crossing a patrol, and a longer
-perimeter route with more cover. 4–5 books distractions on shelf faces. **Two detectives
-(changed: not "two or three")** — A walks along the central aisles, B crosses between them
-through the cross passages. A third only if the verification shows the section is too
-easy, and then recorded as a decision.
-Vocabulary: by the bookshelf, on the shelf, in the box, under the desk.
+**S2 Reading Room** (20 × 14 m, left to top). The west reading tables, the centre
+radio and cabinet aisle, and the north reference aisle form three zones. The first
+detective walks the west shelves and turns into the table row. Hide *under the table*
+at the turning point and leave behind the detective. The second detective loops
+east and north around the reference shelf and returns south into the shared middle
+aisle. Both patrols can sweep the middle at different points in their circuits.
+Haunt the local radio from its screened approach and cross behind the investigator
+to hide *in the basket*. The returning guard sweeps the basket approach. Leave via
+the west face of the reference shelf or take the wider route behind the northern
+cabinets and approach the exit along the window wall.
+
+Hiding places: *under the table* in either the west or east reading row,
+*in the basket* beside the cabinet aisle, and *by the cupboard* in the recess
+behind the radio shelf.
+
+**S3 Bookshelf Maze** (26 × 11.5 m, bottom to right). Three consecutive challenges
+share a public aisle. The front stacks back onto the south wall, and the window
+side leaves room for the shelf steps and the northern exit approach. At the
+62° camera pitch, tall props fade when they cover a patrol's body or floor cone.
+
+- **A. Western stacks.** The entrance opens behind a shelf screen into a short
+  bend along the west wall. Turn into the narrow passage between shelves as the
+  detective approaches. The detective cycles between the public aisle and the inner
+  aisle in about 14 s. The box is at the end of the covered approach, where the
+  detective swings into view. Leave the box after the sweep.
+- **B. Cross passage.** The middle detective traverses the public aisle and returns
+  through the cross passage in about 31–32 s. Haunt the middle books from the western
+  box approach. The detective walks to the shelf, turns to face the books and sweeps
+  around them. Use the diverted time to cross to the desk. Stay *under the desk* until
+  the return sweep passes, then advance around the endcap.
+- **C. Exit aisle.** The third detective walks around the east stacks in about
+  21 s and looks north near the final box. Wait behind the endcap, hide *in the box*
+  through that look, then leave as the detective turns east. A second strategy
+  enters the box earlier and haunts the eastern books on the way out. Both cross
+  north of the east stacks and pass the exit cabinet on the wall side.
+
+Hiding places: *in the box* at the west and east crossings, *under the desk* in
+the middle, *on the shelf* at the north end of the western stacks via library
+steps, and *by the bookshelf* in the passage between the western shelves.
 
 **Transitions and checkpoints.** Exit door glows softly and shows a small floating arrow
 when on screen. Touching the exit (no English, allowed even while pursued — reaching the door
@@ -226,9 +264,10 @@ within 3 m for the first 4 s.
 | Restricted Archives | 8. Dark Archives | Flashlight patrols: cones only where the beam points, swinging |
 | Restricted Archives | 9. Security Hall | All mechanics combined |
 
-Future mechanics planned in the data model now: `Distraction.kind = "light"` and a section
-`lighting` zone list (unused yet); `Hide.moving?: {pathId}` (unused yet). Object possession
-(ghost moves inside a box, must freeze when watched) is a later mechanic. Future
+Detectives restoring lights and NPCs moving trolleys are future mechanics.
+The data model reserves `Distraction.kind = "light"`, a section `lighting` zone list
+and `Hide.moving?: {pathId}`. Object possession would let the ghost move inside a
+box and require it to freeze when watched. Future
 environments: supermarket, museum, school, warehouse, toy factory, department store,
 theatre, train station — new section files + prop renderers only.
 
@@ -237,13 +276,13 @@ theatre, train station — new section files + prop renderers only.
 Unit (pure sim): geometry/LOS, visibility polygon, detective state transitions, fairness
 (identical decisions for different unseen ghost positions), distraction cooldown/uses,
 concealment per prep, flushed-out, capture → section restart, transitions, spawn safety,
-and **(added) a solvability bot**: scripted waypoint plans (with hides/distractions) per
-section run headless through `step` across 20 seeds must reach the exit without capture —
-S3 with two distinct routes — and a naive straight sprint in S2 must be spotted at least
-once per seed (proves the hiding matters). The bot harness is untrusted until it has
-failed on a planted blocking change.
+and strategy bots using public commands across 20 seeds. They compare direct
+click-to-exit walks and sprints across 0.5 s wait offsets, play beginner and alternative
+routes, repeat the routes with individual hides or haunts removed, and measure entrance
+safety and exit availability. The browser spec plays the shared route fixture on fixed
+simulation ticks and answers the hide prompts with real tiles.
 
-E2E (Playwright, `?mode=escape&e2e=1`): card/link entry, keyboard move to each exit,
+E2E (Playwright, `?mode=escape&e2e=1`): card/link entry, keyboard movement, route to each exit,
 mic-free hide via tiles, Japanese noun after one miss, refused hide during pursuit,
 distraction diverts a detective, capture restarts only the current section, continue from
 saved section, area-cleared card. Visual script `scripts/escape.mjs` → `.tmp/escape/<size>/`

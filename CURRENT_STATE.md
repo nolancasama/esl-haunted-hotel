@@ -1,6 +1,24 @@
 # Current State
 
 ## Status
+**2026-11-28 (2): Escape stealth redesign of sections 1–3.** Detectives now turn like people
+(90°/s patrol, stop-and-turn at corners, look-ahead heading, smooth look-arounds, ±70°
+search sweep, 270°/s pursuit; constants in `escape/detective.ts`); full detection takes
+1.0–1.5 s; distractions run notice → turn → walk → face → inspect → return. All three rooms
+were rebuilt around safe pockets, patrol-side hides and distraction windows: Reception
+3 hides, Reading Room 4, Bookshelf Maze 5 (26 × 11.5 m, three detectives, challenges A/B/C);
+*in/on/under/by* all appear, every *by* hide is a recess. Proof is `escape/strategies.test.ts`
+(routes in `tests/fixtures/escape-plans.json`, shared with the e2e walkthrough):
+wait-and-sprint escapes S1 ≤20% (14%), S2 ≤5% (2%), S3 0%; beginner routes and second
+routes 20/20 seeds with no pursuit; hides and haunts shown load-bearing. Tall props fade
+when they hide a detective or its cone (`framing.ts`), with a depth pre-pass so faded
+shelves don't smear (`Room.tsx`). Decisions: the four newest 2026-11-28 entries in
+`DESIGN_DECISIONS.md`; layouts in `docs/escape-mode.md` §7. Visuals reviewed by Claude in
+`.tmp/escape/<size>/` (`node scripts/escape.mjs`, all three sizes; now also on-shelf and
+by-hide shots). Typecheck, build, unit tests pass; browser tests: Escape + title +
+Hide & Seek 41/41; after the final render-only fade fix: all 930 unit tests, build, and
+`escape.spec.ts` 8/8 again.
+
 **2026-11-28: New mode — Escape ("Escape from the Library"), sections 1–3.** A stealth mode:
 the student's ghost (Sneaky) crosses Reception → Reading Room → Bookshelf Maze past
 patrolling detectives, hiding with English ("Where are you?" → "I'm in the box"), haunting
@@ -387,10 +405,13 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
   because `jump` skips the earlier answers.
 
 ## Next Steps
-000000. Escape on a real Chromebook with students: frame rate in the Bookshelf Maze; real
-   speech for "Where are you?"; do students hide because it helps (not only when told)? Is
-   detection too fast or too slow (`detection(range, fillTime)` per section in
-   `src/game/escape/sections/library/*.ts`)? Do they discover haunting without the tips?
+000000. Escape playtest with students on a real Chromebook (the redesign is proven by bots,
+   not yet by children): do they hide because it helps, do they read the turning cones and
+   anticipate patrols, are the waits short enough, do they find the remote books, is the
+   Maze (three detectives, shelf fading) readable and fast enough. Tuning: patrol loops and
+   `detection(range, fillTime)` in `src/game/escape/sections/library/*.ts`, turn rates in
+   `escape/detective.ts`; rerun `npm test -- src/game/escape` after any change (the
+   strategy thresholds must hold).
 - Escape sections 4–9 (Research Library, Restricted Archives) per `docs/escape-mode.md`;
   the data model already has room for light zones and moving hides.
 00000. With students: do the preposition labels in close-ups turn the search into word matching
@@ -416,6 +437,12 @@ sizes (`.tmp/ui/`, no clipping/overlap reported) and `node scripts/doors.mjs` (`
    touch sizes, results scrolling at 390 px.
 
 ## Codex / Delegated Work
+Escape stealth redesign (2026-11-28 (2)) was written by Codex (routed) in four orders:
+detective turning; layouts + strategy bots (timed out PARTIAL, finished by a correction
+order); hide variety + e2e harness fixes; Maze readability + screenshot script. Claude
+reviewed each, ran the e2e and screenshots (Codex's sandbox cannot bind the preview
+server), fixed the e2e JSON import attribute and the faded-shelf smear itself, and
+accepted the result. Nothing pending.
 Hard Story (2026-11-09) was written by Claude directly at the user's request ("do yourself",
 "no router"); nothing delegated, nothing pending.
 First-person hiding/heartbeat/clock door (2026-10-27) was written by Claude directly at the

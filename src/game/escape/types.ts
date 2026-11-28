@@ -26,15 +26,24 @@ export interface EscapeSection {
   walls: Box[]; obstacles: Obstacle[]; hides: Hide[]; distractions: Distraction[]; patrols: Patrol[];
   entrance: Point & { side: Side }; exit: Point & { side: Side; width: number; leadsTo?: string };
   camera: { pitch: number; target: Point; follow: { x: number; z: number }; width: number };
-  tutorials: { id: string; trigger: "move" | "vision" | "hide" | "distraction" | "exit"; line: string }[];
+  tutorials: {
+    id: string; trigger: "move" | "vision" | "hide" | "distraction" | "exit";
+    line: string; after?: string; afterHide?: boolean;
+  }[];
   theme: string; detection: DetectionTuning;
   lighting?: { id: string; x: number; z: number; w: number; d: number; rangeScale: number }[];
 }
 export type DetectiveMode = "patrol" | "pause" | "suspicious" | "investigate" | "pursue" | "search" | "return";
 export interface DetectiveState extends Point {
-  id: string; yaw: number; mode: DetectiveMode; meter: number; elapsed: number; rng: number;
+  id: string; yaw: number; desiredYaw: number; turningToWalk: boolean; turningToNoise: boolean;
+  mode: DetectiveMode; meter: number; elapsed: number; rng: number;
   patrolIndex: number; path: Point[]; target: Point | null; lastSeen: Point | null;
-  unseen: number; pauseDuration: number; inspectRemaining: number;
+  /** Base pause with seeded jitter, before extending it to fit the turns. */
+  pauseDuration: number;
+  unseen: number; inspectRemaining: number;
+  pauseLookIndex: number; pauseLookHold: number; pauseHoldRemaining: number;
+  investigationPhase: "notice" | "turn" | "walk" | "face" | "inspect";
+  sweepYaw: number | null;
   distractionId: string | null; distractionPriority: number; handledDistractions: string[];
   checkingHide: string | null; stunned: number; resumePursue: boolean;
   /** Seconds this detective has waited for another to clear its way (separation rule). */

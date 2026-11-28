@@ -14,6 +14,7 @@ const viewports = requested ? [{ size: requested, touch: args.includes("--touch"
 ];
 const source = fs.readFileSync(path.join(root, "tests/e2e/stubs.ts"), "utf8");
 const stubs = source.slice(source.indexOf("`") + 1, source.lastIndexOf("`"));
+const plans = JSON.parse(fs.readFileSync(path.join(root, "tests/fixtures/escape-plans.json"), "utf8"));
 const gpu = args.includes("--gpu");
 const browser = await chromium.launch({ args: [
   ...gpu ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
@@ -51,13 +52,34 @@ async function capture({ size, touch }) {
     const result = await page.evaluate(([name, params]) => window.escCommand(name, ...params), [name, params]);
     if (!result?.ok) throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: command ${name}: ${JSON.stringify(result)}`);
   };
+  // Match the e2e walkthrough's fixed simulation ticks while the browser renders normally.
+  async function advance(description, predicate) {
+    const result = await page.evaluate((source) => {
+      const reached = new Function("s", `return (${source})(s)`);
+      let s = window.__escape();
+      for (let tick = 0; tick < 600 && !reached(s) && s.run?.status === "playing" && !s.run.english; tick++) {
+        window.escTick();
+        s = window.__escape();
+      }
+      return { ok: reached(s), status: s.run?.status, time: s.run?.time };
+    }, predicate.toString());
+    if (!result.ok || result.status === "captured") {
+      throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: ${description}: ${JSON.stringify(result)}`);
+    }
+    return result.status;
+  }
   const renderFrames = (n = 6) => page.evaluate((n) => new Promise((resolve) => {
     let count = 0;
     function frame() { if (++count >= n) resolve(); else requestAnimationFrame(frame); }
     requestAnimationFrame(frame);
   }), n);
   async function shot(label, valid) {
-    await speed(0); await renderFrames();
+    await speed(0);
+    await page.waitForFunction(() => {
+      const overlay = document.querySelector(".fade");
+      return !overlay || Number(getComputedStyle(overlay).opacity) === 0;
+    });
+    await renderFrames();
     if (!await valid(await state())) throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: ${label} missing before capture`);
     const measurements = await page.evaluate(() => {
       const ids = ["escape-entry", "escape-hud", "escape-english", "escape-subtitle", "escape-toast", "escape-captured", "escape-cleared", "escape-menu"];
@@ -83,6 +105,7 @@ async function capture({ size, touch }) {
     await page.goto(`${base}/?e2e=1&fast=1&mode=escape&section=${section}&seed=4`);
     await until("linked section is playing", (s) => s.run?.status === "playing");
     if ((await state()).run.sectionIndex !== section) throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: wrong linked section`);
+    await command("restart");
     await renderFrames(12);
   }
   async function measureSection() {
@@ -102,41 +125,62 @@ async function capture({ size, touch }) {
     performanceBySection.push(measurement);
   }
   async function go(x, z, sprint = false) {
-    await command("moveTo", { x, z }, sprint); await speed(1);
-    await until("waypoint reached without capture", (s) => s.run?.status !== "playing" || s.run.ghost.path.length === 0);
-    if ((await state()).run.status === "captured") throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: captured during safe route`);
+    await command("moveTo", { x, z }, sprint);
+    const status = await advance(`waypoint ${x},${z} reached`, (s) => s.run?.status !== "playing" || s.run.ghost.path.length === 0);
+    return status !== "sectionComplete" && status !== "areaComplete";
   }
   async function wait(seconds) {
-    const target = (await state()).run.time + seconds;
-    await speed(1);
-    try {
-      await page.waitForFunction((target) => {
-        if (window.__escape().run.time < target) return false;
-        window.escTimeScale(0); return true;
-      }, target, { timeout: 90_000 });
-    } catch (e) { throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: simulation time ${target}: ${e.message}`); }
+    const elapsed = await page.evaluate((seconds) => {
+      const start = window.__escape().run.time;
+      let run = window.__escape().run;
+      while (run.status === "playing" && run.time < start + seconds - 1e-7) {
+        window.escTick();
+        const next = window.__escape().run;
+        if (next.time <= run.time) break;
+        run = next;
+      }
+      return run.status === "playing" && run.time >= start + seconds - 1e-7;
+    }, seconds);
+    if (!elapsed) throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: stopped during a ${seconds}s wait`);
   }
-  async function hide(id, hold = 0, capturePanel = false, captureHidden = false) {
-    await command("hide", id); await speed(1);
-    await until("English panel opened", (s) => Boolean(s.run?.english));
+  async function hide(id, hold = 0, capturePanel = false) {
+    await command("hide", id);
+    await advance("English panel opened", (s) => Boolean(s.run?.english));
     const s = await state(), h = s.run.section.hides.find((h) => h.id === id);
     if (s.run.english.hideId !== id) throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: wrong English hide`);
     if (capturePanel) await shot("english-panel", (s) => s.run?.english?.hideId === id);
     await page.getByTestId(`escape-word-${h.prep}`).click();
     await until("ghost concealed after tile answer", (s) => Boolean(s.run?.ghost.hidden) && !s.run?.english);
-    if (captureHidden) await shot(`hide-${h.prep}`, (s) => s.run?.ghost.hidden === id);
+    const label = h.prep === "by" || h.prep === "on" ? `section-${s.run.sectionIndex}-hide-${id}` : `hide-${h.prep}`;
+    await shot(label, (s) => s.run?.ghost.hidden === id);
     if (hold) await wait(hold);
   }
   async function haunt(id, captureMoment = false) {
     const before = (await state()).run.stats.hauntsUsed;
-    await command("activate", id); await speed(1);
-    try {
-      await page.waitForFunction((before) => {
-        if (window.__escape().run.stats.hauntsUsed <= before) return false;
-        window.escTimeScale(0); return true;
-      }, before, { timeout: 90_000 });
-    } catch (e) { throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: haunt activated: ${e.message}`); }
+    await command("activate", id);
+    if ((await state()).run.stats.hauntsUsed !== before + 1) {
+      throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: haunt ${id} out of reach`);
+    }
     if (captureMoment) await shot("haunt-moment", (s) => s.run?.distractions[id]?.remaining > 0);
+  }
+  async function playPlan(plan) {
+    for (const action of plan) {
+      if (action.wait !== undefined) await wait(action.wait);
+      if (action.move && !await go(...action.move)) return;
+      if (action.hide) {
+        const { run } = await state();
+        const spot = run.section.hides.find((h) => h.id === action.hide);
+        if (!await go(spot.approach.x, spot.approach.z)) return;
+        await hide(action.hide, action.seconds, run.sectionIndex === 1 && spot.prep === "in");
+        await command("leave");
+      }
+      if (action.haunt) await haunt(action.haunt, action.haunt === "bell");
+    }
+    return true;
+  }
+  async function exit() {
+    const { x, z } = (await state()).run.section.exit;
+    await go(x, z);
   }
   try {
     await page.goto(`${base}/?e2e=1&fast=1`);
@@ -148,15 +192,8 @@ async function capture({ size, touch }) {
       await open(section); await measureSection();
       await shot(`section-${section}-overview`, (s) => s.run?.sectionIndex === section && s.run.status === "playing");
     }
-    // Separate representative hides keep the route timing identical to the unit-tested plan.
-    for (const id of ["in-box", "under-table", "by-chair"]) {
-      await open(1); await hide(id, 0, id === "in-box", true);
-    }
-    await open(3);
-    await go(-4.5, 6.8, true); await go(7, 6.8, true); await go(7, 4.5, true);
-    await hide("on-shelf", 0, false, true);
     await open(2);
-    await command("moveTo", { x: -2.5, z: -3 }); await speed(1);
+    await command("moveTo", { x: -2.15, z: 0.7 }); await speed(1);
     await until("detective pursuing before capture", (s) => s.run?.status === "playing" && s.run.detectives.some((d) => d.mode === "pursue"));
     await command("stop");
     await shot("pursuit", (s) => s.run?.status === "playing" && s.run.detectives.some((d) => d.mode === "pursue"));
@@ -164,21 +201,24 @@ async function capture({ size, touch }) {
     await shot("captured-card", (s) => s.card === "captured");
 
     await open(1);
-    await hide("in-box", 1); await command("leave");
-    await go(-3, -2.8); await go(1.7, -1.5); await haunt("bell", true);
-    await go(5, -3.5, true); await go(8, -3.5, true); await go(8.8, -2, true);
+    if (await playPlan(plans.reception)) await exit();
     await until("Reading Room entered through exit fade", (s) => s.run?.sectionIndex === 2 && s.run.status === "playing");
-    await hide("in-basket", 0.5); await command("leave");
-    for (const [x, z] of [[-7.8, 5.7], [8.6, 5.7], [8.6, 2.4], [4.8, 2.4], [4.8, 0.7]]) await go(x, z);
-    await haunt("radio");
-    for (const [x, z] of [[7.2, -2.5], [7.2, -4.8], [4, -6.8]]) await go(x, z, true);
+    if (await playPlan([...plans.reading, ...plans.readingPrimary])) await exit();
     await until("Bookshelf Maze entered through exit fade", (s) => s.run?.sectionIndex === 3 && s.run.status === "playing");
-    await hide("in-box", 1); await command("leave");
-    await go(-4.5, 6.8); await go(-4.5, 2); await go(-4.5, 0);
-    await wait(0.5); await haunt("books-2"); await wait(2.5);
-    for (const [x, z] of [[-4.5, -2], [7.5, -2], [8.5, -5], [9.8, -5]]) await go(x, z, true);
+    if (await playPlan([...plans.maze, ...plans.mazeAlternative])) await exit();
     await until("area cleared card visible", (s) => s.card === "areaComplete");
     await shot("cleared-card", (s) => s.card === "areaComplete");
+
+    // Separate visits keep the walkthrough timing intact and give each optional hide its own shot.
+    for (const [section, route] of [
+      [1, [...plans.reception.slice(0, 8), { hide: "by-cupboard" }]],
+      [2, [...plans.reading.slice(0, -1), { hide: "by-cupboard" }]],
+      [3, [...plans.maze.slice(0, 3), { hide: "by-bookshelf" }]],
+      [3, [...plans.maze.slice(0, 3), { hide: "on-shelf" }]]
+    ]) {
+      await open(section);
+      if (!await playPlan(route)) throw new Error(`HARNESS_PRECONDITION_FAILED [${size}]: section cleared before optional hide`);
+    }
   } catch (e) {
     errors.push(e.message.startsWith("HARNESS_PRECONDITION_FAILED") ? e.message : `HARNESS_PRECONDITION_FAILED [${size}]: ${e.message}`);
     throw e;

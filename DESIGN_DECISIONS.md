@@ -1,5 +1,94 @@
 # Design Decisions
 
+## 2026-11-28 — Escape: how the stealth redesign plan was applied (Claude)
+
+- **Accepted** the user's redesign plan (smooth physical turning, rooms built from safe
+  pockets and short exposed stretches, hides placed where patrols pass, distractions that
+  open windows, no English quotas), with the turning/detection timings as targets.
+- **Changed:** "waiting alone should not win" is proven by strategy bots
+  (`strategies.test.ts`: wait-and-sprint probe, beginner plans, load-bearing hides,
+  distraction value, alternative routes, fairness) rather than judged by feel. The plan's
+  hide counts are hides a beginner *uses*; rooms offer more (3/4/5) so the children have a
+  choice and practise all four prepositions. The first redesign placed exactly the target
+  count, which removed *on* and *by*; rejected for that reason. S3 has three detectives
+  (one per challenge), not wider cones.
+- **Not done by Claude:** "play each section" as a fun judgement; bots and screenshots
+  cannot say whether it is fun. That needs a student playtest on a Chromebook.
+- **Faded shelves draw a depth-only pre-pass** (`Room.tsx`, renderOrder 10, colour 11),
+  so a faded shelf shows only its front faces instead of every book smearing through
+  every other one. Both passes draw after the floor cones and rings (renderOrder 5–9)
+  and the depth material is transparent so three.js queues it with them; an opaque
+  depth pass drew first and hid the cones behind faded shelves. Rejected: hiding the
+  books while faded (pops visibly as the fade crosses a threshold).
+
+## 2026-11-28 — Escape: stealth level redesign of sections 1-3
+
+Reception teaches the sequence with one detective, the counter, one box and the
+bell. Reading Room splits coverage between two patrols, with the west table and
+basket as timed stops and the screened radio opening the shared aisle. Bookshelf
+Maze keeps three detectives so the west stacks, middle crossing and east exit each
+have their own sweep. The third detective makes the final box matter after the
+middle books have diverted the second detective. The east loop leaves recurring
+exit windows and supports both a timed crossing and a second crossing with the
+eastern books.
+
+The Maze is 26 × 11.5 m. The front stacks back onto the south wall, and the
+entrance turns immediately into the western shelf passage. The window-side
+aisle serves the shelf steps and the northern exit approach. Escape tall props
+use the existing ghost fade when they occlude a detective's body, feet or
+sampled points on the clipped floor cone.
+
+The beginner targets are hide interactions per run: 1–2 in Reception, 2–3 in
+Reading Room and 3–4 in Bookshelf Maze. The rooms offer 3, 4 and 5 hiding places
+respectively. Put each hide near a patrol leg or on a strategy route, and offer
+all four prepositions (*in*, *on*, *under*, *by*) across the three rooms.
+
+| Section | Direct escape ceiling | Beginner time limit | Hides available | Beginner hide target | Haunts used | Wait limit | Required load-bearing hides |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| S1 Reception | 20% | 60 s | 3 | 1–2 | ≥1 | 8 s | 1 |
+| S2 Reading Room | 5% | 90 s | 4 | 2–3 | ≥1 | 8 s | 2 |
+| S3 Bookshelf Maze | 0% (0% observed) | 150 s (43.15 s max observed) | 5 | 3–4 (3 used) | ≥1 (1 used) | 8 s (7.65 s longest) | 3 (3 confirmed) |
+
+All three rooms met these limits with the additional hides. The beginner routes
+cleared without pursuit on seeds 1–20, as did the second routes for S2 and S3.
+The direct escape ceiling applies to both clean sprints and all sprint/walk
+escapes. The direct probe starts at half-second offsets through one
+full patrol circuit plus five seconds, rounded up to the next sampled offset.
+A hide is load-bearing when skipping its English answer and waiting at the same
+approach gets the player spotted or captured on at least 16 of 20 seeds.
+Omitting the radio in S2 or the middle books in S3 meets the same threshold.
+
+Place each *by* hide in a recess between tall sight blockers or between
+tall furniture and a wall, with the hiding point screened from the patrol aisle.
+Use a reachable perch above 1.4 m for an *on* hide. Low tables, benches, chairs
+and short shelves leave clear sight lines.
+
+Rejected a permanent exit guard because the door needs recurring safe windows.
+Rejected combining the middle and east Maze sweeps under one patrol because the
+middle haunt would also clear the final challenge. Rejected question quotas at
+the door and exposed *by* hides beside ordinary furniture. English opens a
+hide, and reaching the door completes the section.
+
+## 2026-11-28 — Escape: physical detective turning
+
+- Detective yaw turns along the shortest arc at up to 90°/s in patrol, pause and return,
+  120°/s when suspicious, 150°/s when investigating, 70°/s in search and 270°/s in pursuit.
+  Turns ease over the last 10° and finish exactly. Walking aims 0.65 m along the path
+  or at its end, ignores heading changes under 4°, and turns in place for errors over 35°.
+  Patrol looks share any pause time left after the turns, with the existing seeded ±10% jitter.
+- Walking sight fills the meter in 1.0–1.5 s at 2, 4 and 6 m. The four-metre fill times
+  are 1.44 s, 1.27 s and 1.10 s in Library order. Distance scales gain by
+  `clamp(4 / distance, 0.96, 1.10)`, sprint adds ×1.5, and unseen meters drain at 0.5/s.
+  Suspicion holds for at least 2.5 s after the last sight. Heard noise turns first,
+  then prompts a walk of up to 2 m toward the blurred point.
+- Search walks to the last seen point and alternates ±70° around the arrival heading
+  for four seconds. A haunt prompts a line and a 0.4 s notice pause, then a turn
+  toward the source, a walk to the stand point, and a turn to face the object.
+  The detective sweeps ±30° at up to 45°/s for the inspection duration before returning
+  to the nearest patrol step. Sight range stays halved throughout the investigation.
+- Rejected smoothing yaw only in the renderer because the drawn cone and detection
+  cone could disagree. The body, lantern, floor cone and perception use simulation yaw.
+
 ## 2026-11-28 — Escape: visual architecture (Claude) and the haunt rule
 
 Built by Claude directly at the user's request ("any major visual architecture you do").

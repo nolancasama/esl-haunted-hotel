@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CommandResult, RunState } from "../../src/game/escape/types";
+import plans from "../fixtures/escape-plans.json" with { type: "json" };
 import { BROWSER_STUBS } from "./stubs";
 
 type Snapshot = { run: RunState | null; card: "captured" | "areaComplete" | null; message: string };
@@ -7,6 +8,7 @@ type EscapeWindow = Window & {
   __escape(): Snapshot;
   escCommand(name: string, ...args: unknown[]): CommandResult;
   escTimeScale(value: number): void;
+  escTick(): void;
 };
 const snapshot = (page: Page) => page.evaluate(() => (window as unknown as EscapeWindow).__escape());
 const speed = (page: Page, n: number) => page.evaluate((value) => (window as unknown as EscapeWindow).escTimeScale(value), n);
@@ -26,35 +28,50 @@ async function command(page: Page, name: string, ...args: unknown[]) {
   const result = await page.evaluate(({ name, args }) => (window as unknown as EscapeWindow).escCommand(name, ...args), { name, args });
   expect(result, `HARNESS_PRECONDITION_FAILED: command ${name}`).toEqual({ ok: true });
 }
+async function advanceUntil(page: Page, description: string, predicate: (s: Snapshot) => boolean) {
+  const result = await page.evaluate(source => {
+    const api = window as unknown as EscapeWindow;
+    const reached = new Function("s", `return (${source})(s)`) as (s: Snapshot) => boolean;
+    let state = api.__escape();
+    for (let tick = 0; tick < 600 && !reached(state) && state.run?.status === "playing" && !state.run.english; tick++) {
+      api.escTick();
+      state = api.__escape();
+    }
+    return { ok: reached(state), time: state.run?.time, status: state.run?.status };
+  }, predicate.toString());
+  expect(result, `HARNESS_PRECONDITION_FAILED: ${description}`).toMatchObject({ ok: true });
+  return result.status;
+}
 async function open(page: Page, section = 1) {
   await page.addInitScript(BROWSER_STUBS);
   await page.addInitScript(() => localStorage.setItem("hh.settings.v1", JSON.stringify({ mic: false, japanese: true, englishLevel: "standard" })));
   await page.goto(`/?e2e=1&fast=1&mode=escape&section=${section}&seed=4`);
   await until(page, "linked section is playing", (s) => s.run?.status === "playing", true);
   expect((await snapshot(page)).run?.sectionIndex).toBe(section);
+  await command(page, "restart");
 }
 async function go(page: Page, x: number, z: number, sprint = false) {
   await command(page, "moveTo", { x, z }, sprint);
-  await speed(page, 1);
-  await until(page, "waypoint path completed without capture", (s) => s.run?.status !== "playing" || s.run.ghost.path.length === 0, true);
-  expect((await snapshot(page)).run?.status).not.toBe("captured");
+  const status = await advanceUntil(page, `waypoint ${x},${z} reached`, (s) => Boolean(s.run && (s.run.status !== "playing" || s.run.ghost.path.length === 0)));
+  expect(status).not.toBe("captured");
+  return status !== "sectionComplete" && status !== "areaComplete";
 }
 async function waitSimulation(page: Page, seconds: number) {
-  const target = (await snapshot(page)).run!.time + seconds;
-  await speed(page, 1);
-  // Pass the target through the browser rather than closing over it in a serialized predicate.
-  try {
-    await page.waitForFunction((target) => {
-      const api = window as unknown as EscapeWindow;
-      if ((api.__escape().run?.time ?? 0) < target) return false;
-      api.escTimeScale(0); return true;
-    }, target, { timeout: 90_000 });
-  } catch (error) { throw new Error(`HARNESS_PRECONDITION_FAILED: simulation clock reached ${target}: ${String(error)}`); }
+  await page.evaluate(seconds => {
+    const api = window as unknown as EscapeWindow;
+    const target = api.__escape().run!.time + seconds;
+    let run = api.__escape().run!;
+    while (run.time < target - 1e-7) {
+      api.escTick();
+      const next = api.__escape().run!;
+      if (next.status !== "playing" || next.time <= run.time) throw new Error(`Simulation stopped at ${next.time}s during a ${seconds}s wait`);
+      run = next;
+    }
+  }, seconds);
 }
 async function hide(page: Page, id: string, seconds = 0) {
   await command(page, "hide", id);
-  await speed(page, 1);
-  await until(page, "English panel opened", (s) => Boolean(s.run?.english), true);
+  await advanceUntil(page, "English panel opened", (s) => Boolean(s.run?.english));
   const run = (await snapshot(page)).run!;
   expect(run.english?.hideId).toBe(id);
   const spot = run.section.hides.find((h) => h.id === id)!;
@@ -65,22 +82,35 @@ async function hide(page: Page, id: string, seconds = 0) {
 async function haunt(page: Page, id: string) {
   const before = (await snapshot(page)).run!.stats.hauntsUsed;
   await command(page, "activate", id);
-  await speed(page, 1);
-  try {
-    await page.waitForFunction((before) => {
-      const api = window as unknown as EscapeWindow;
-      if ((api.__escape().run?.stats.hauntsUsed ?? 0) <= before) return false;
-      api.escTimeScale(0); return true;
-    }, before, { timeout: 90_000 });
-  } catch (error) { throw new Error(`HARNESS_PRECONDITION_FAILED: haunt activated: ${String(error)}`); }
+  expect((await snapshot(page)).run!.stats.hauntsUsed, `Haunt ${id} activates from the route waypoint`).toBe(before + 1);
+}
+async function playPlan(page: Page, route: typeof plans[keyof typeof plans]) {
+  for (const action of route) {
+    if ("wait" in action && action.wait !== undefined) await waitSimulation(page, action.wait);
+    else if ("move" in action && action.move) {
+      if (!await go(page, action.move[0], action.move[1])) return;
+    }
+    else if ("haunt" in action && action.haunt) await haunt(page, action.haunt);
+    else if ("hide" in action && action.hide) {
+      const spot = (await snapshot(page)).run!.section.hides.find(h => h.id === action.hide)!;
+      if (!await go(page, spot.approach.x, spot.approach.z)) return;
+      await hide(page, action.hide, action.seconds);
+      expect((await snapshot(page)).run!.ghost.hidden).toBe(action.hide);
+      await command(page, "leave");
+    }
+  }
+  return true;
+}
+async function exit(page: Page) {
+  const { x, z } = (await snapshot(page)).run!.section.exit;
+  await go(page, x, z);
 }
 async function pursue(page: Page) {
   const run = (await snapshot(page)).run!;
   // Stand in a patrol's sight line rather than walking onto its feet: pursuit must
   // exist before capture so refusal and pursuit screenshots have a real precondition.
-  await command(page, "moveTo", run.sectionIndex === 1 ? { x: -1, z: -2 } : { x: -2.5, z: -3 });
-  await speed(page, 1);
-  await until(page, "detective entered pursuit before capture", (s) => s.run?.status === "playing" && s.run.detectives.some((d) => d.mode === "pursue"), true);
+  await command(page, "moveTo", run.sectionIndex === 1 ? { x: 2.1, z: 2.85 } : { x: -2.15, z: 0.7 });
+  await advanceUntil(page, "detective entered pursuit before capture", (s) => s.run?.status === "playing" && s.run.detectives.some((d) => d.mode === "pursue"));
   await command(page, "stop");
 }
 
@@ -133,8 +163,7 @@ test("entry Start resets to section 1; Continue uses saved progress", async ({ p
 test("mic-free tiles hide, one wrong answer reveals only the Japanese noun, and moving leaves", async ({ page }) => {
   await open(page);
   await command(page, "hide", "in-box");
-  await speed(page, 1);
-  await until(page, "box English panel opened", (s) => s.run?.english?.hideId === "in-box", true);
+  await advanceUntil(page, "box English panel opened", (s) => s.run?.english?.hideId === "in-box");
   await expect(page.getByTestId("escape-english")).toContainText("Where are you?");
   await expect(page.getByTestId("escape-noun-ja")).toHaveCount(0);
   await page.getByTestId("escape-word-under").click();
@@ -158,16 +187,15 @@ test("pursuit refuses hiding with the friendly toast", async ({ page }) => {
 
 test("the Reception bell diverts its detective into investigate", async ({ page }) => {
   await open(page);
-  await hide(page, "in-box", 1); await command(page, "leave");
-  await go(page, -3, -2.8); await go(page, 1.7, -1.5); await haunt(page, "bell");
-  await speed(page, 1);
-  await until(page, "bell detective investigates", (s) => Boolean(s.run?.detectives.some((d) => d.mode === "investigate" && d.distractionId === "bell")), true);
+  await playPlan(page, plans.reception.slice(0, plans.reception.findIndex(action => action.haunt === "bell") + 1));
+  await advanceUntil(page, "bell detective investigates", (s) => Boolean(s.run?.detectives.some((d) => d.mode === "investigate" && d.distractionId === "bell")));
   expect((await snapshot(page)).run!.stats.hauntsUsed).toBe(1);
 });
 
 test("capture card Try again restarts only the current section", async ({ page }) => {
   await open(page, 2);
-  await pursue(page); await speed(page, 1);
+  await pursue(page);
+  await advanceUntil(page, "detective caught the ghost", (s) => s.run?.status === "captured");
   await until(page, "captured card appeared", (s) => s.card === "captured", true);
   await expect(page.getByTestId("escape-captured")).toContainText("Caught! Try again");
   const before = (await snapshot(page)).run!;
@@ -177,27 +205,21 @@ test("capture card Try again restarts only the current section", async ({ page }
   expect(after.sectionIndex).toBe(before.sectionIndex);
   expect(after.stats.timesCaught).toBe(before.stats.timesCaught);
   expect(after.time).toBeLessThan(before.time);
+  // Unload the SwiftShader scene before Playwright closes the context.
+  await page.goto("about:blank");
 });
 
 test("safe routes cross the section fade, save progress, and clear the Public Library", async ({ page }) => {
   test.setTimeout(600_000);
   await open(page);
-  await hide(page, "in-box", 1); await command(page, "leave");
-  await go(page, -3, -2.8); await go(page, 1.7, -1.5); await haunt(page, "bell");
-  await go(page, 5, -3.5, true); await go(page, 8, -3.5, true); await go(page, 8.8, -2, true);
+  if (await playPlan(page, plans.reception)) await exit(page);
   await until(page, "section 1 exit began transition", (s) => s.run?.status === "sectionComplete");
   await expect.poll(() => page.locator(".fade").evaluate((el) => Number(getComputedStyle(el).opacity)), { timeout: 10_000 }).toBeGreaterThan(0);
   await until(page, "section 2 entered", (s) => s.run?.sectionIndex === 2 && s.run.status === "playing", true);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("hh.escape.v1") ?? "{}").section)).toBe(2);
-  await hide(page, "in-basket", 0.5); await command(page, "leave");
-  for (const [x, z] of [[-7.8, 5.7], [8.6, 5.7], [8.6, 2.4], [4.8, 2.4], [4.8, 0.7]]) await go(page, x, z);
-  await haunt(page, "radio");
-  for (const [x, z] of [[7.2, -2.5], [7.2, -4.8], [4, -6.8]]) await go(page, x, z, true);
+  if (await playPlan(page, [...plans.reading, ...plans.readingPrimary])) await exit(page);
   await until(page, "section 3 entered", (s) => s.run?.sectionIndex === 3 && s.run.status === "playing", true);
-  await hide(page, "in-box", 1); await command(page, "leave");
-  await go(page, -4.5, 6.8); await go(page, -4.5, 2); await go(page, -4.5, 0);
-  await waitSimulation(page, 0.5); await haunt(page, "books-2"); await waitSimulation(page, 2.5);
-  for (const [x, z] of [[-4.5, -2], [7.5, -2], [8.5, -5], [9.8, -5]]) await go(page, x, z, true);
+  if (await playPlan(page, [...plans.maze, ...plans.mazeAlternative])) await exit(page);
   await until(page, "area cleared card appeared", (s) => s.card === "areaComplete", true);
   await expect(page.getByTestId("escape-cleared")).toContainText("Public Library cleared!");
   expect((await snapshot(page)).run!.stats.timesCaught).toBe(0);

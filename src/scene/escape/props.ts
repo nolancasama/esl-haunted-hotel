@@ -221,7 +221,7 @@ export function buildProp(o: Obstacle, seed: number): PropBuild | null {
   return { solid, glow, lamps: lamps.map(([x, y, z]) => v.set(x, y, z).applyMatrix4(m).toArray() as [number, number, number]) };
 }
 
-/** Tall props get their own mesh so they can fade when they cover the ghost or a detective. */
+/** Render occlusion also includes tall props that leave gameplay sight lines clear. */
 export function isFadeable(o: Obstacle): boolean {
-  return o.blocksSight && o.height > 1.2;
+  return o.height > 1.2;
 }

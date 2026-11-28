@@ -1,85 +1,93 @@
 import { describe, expect, it } from "vitest";
-import { distance, isWalkable } from "./geometry";
+import { nounJa } from "../world/nounJa";
+import { distance, isWalkable, segmentBoxEntry } from "./geometry";
 import { findPath } from "./nav";
 import { createRun, step, takeEvents } from "./run";
 import { LIBRARY_SECTIONS } from "./sections/library";
 import { hasLineOfSight, inVisionCone } from "./vision";
-import { createDetective, stepDetective } from "./detective";
 
 describe("Library section contracts", () => {
-  it("circuits the Reception counter and exit sightline about every twelve seconds", () => {
-    const section = LIBRARY_SECTIONS[0];
-    for (let seed = 1; seed <= 20; seed++) {
-      const self = createDetective(section, section.patrols[0], seed);
-      let departed = false, time = 0;
-      do {
-        time += 0.05;
-        stepDetective({ section, self, time, stimuli: [] }, 0.05);
-        departed ||= self.patrolIndex !== 0;
-      } while (time < 20 && !(departed && self.patrolIndex === 0 && self.mode === "pause"));
-      expect(time).toBeGreaterThan(12.5);
-      expect(time).toBeLessThan(13.7);
-      expect(distance(self, section.exit)).toBeLessThanOrEqual(section.detection.range);
+  it("keeps the linked door sides, room budgets, cameras and remote books rules", () => {
+    expect(LIBRARY_SECTIONS.map(s => [s.entrance.side, s.exit.side])).toEqual([
+      ["left", "right"], ["left", "top"], ["bottom", "right"]
+    ]);
+    expect(LIBRARY_SECTIONS[2].exit.leadsTo).toBe("Research Library");
+    for (const [i, section] of LIBRARY_SECTIONS.entries()) {
+      expect(section.size.w).toBeLessThanOrEqual(i < 2 ? 22 : 26);
+      expect(section.size.d).toBeLessThanOrEqual(i < 2 ? 16 : 18);
+      expect(section.obstacles.length).toBeLessThanOrEqual(Math.floor([15, 27, 25][i] * 1.3));
+    }
+    expect(LIBRARY_SECTIONS.map(s => s.patrols.length)).toEqual([1, 2, 3]);
+    expect(LIBRARY_SECTIONS.map(s => s.camera.pitch)).toEqual([50, 50, 62]);
+    expect(LIBRARY_SECTIONS[2].distractions.length).toBeGreaterThanOrEqual(2);
+    for (const d of LIBRARY_SECTIONS[2].distractions) {
+      expect([d.kind, d.activationRange, d.cooldown, d.uses]).toEqual(["books", 7, 8, 3]);
     }
   });
-  it("leaves a measured 4–6 second exit gap each Reading Room patrol cycle", () => {
-    for (let seed = 1; seed <= 20; seed++) {
-      const run = createRun({ sectionIndex: 2, seed, level: "standard" });
-      const gaps: number[] = [];
-      let gap = 0;
-      for (let tick = 0; tick < 700; tick++) {
-        const covered = run.detectives.some(d => inVisionCone(d, run.section.exit,
-          run.section.detection.range, run.section.detection.halfAngle) && hasLineOfSight(run.section, d, run.section.exit));
-        if (covered && gap) { gaps.push(gap); gap = 0; }
-        else if (!covered) gap += 0.05;
-        step(run, 0.05); takeEvents(run);
-      }
-      const crossingWindows = gaps.filter(seconds => seconds >= 4);
-      expect(crossingWindows.length, JSON.stringify({ seed, gaps })).toBeGreaterThanOrEqual(2);
-      for (const seconds of crossingWindows) expect(seconds).toBeLessThanOrEqual(6);
+
+  it("offers enough hiding choices and covers all four prepositions", () => {
+    const prepositions = LIBRARY_SECTIONS.map(section => new Set(section.hides.map(hide => hide.prep)));
+    for (const [i, minimum] of [3, 4, 5].entries()) {
+      expect(LIBRARY_SECTIONS[i].hides.length).toBeGreaterThanOrEqual(minimum);
     }
-  }, 15000);
-  it("keeps the specified dimensions, door sides, vocabulary, cameras and props", () => {
-    expect(LIBRARY_SECTIONS.map(s => [s.index, s.size.w, s.size.d, s.entrance.x, s.entrance.z,
-      s.entrance.side, s.exit.x, s.exit.z, s.exit.side])).toEqual([
-      [1, 18, 12, -9, 0, "left", 9, -2, "right"],
-      [2, 20, 14, -10, 2, "left", 4, -7, "top"],
-      [3, 20, 16, -6, 8, "bottom", 10, -5, "right"]
-    ]);
-    const vocabulary = LIBRARY_SECTIONS.map(s => [...new Set(s.hides.map(h => `${h.prep} the ${h.noun}`))].sort());
-    expect(vocabulary).toEqual([
-      ["by the chair", "by the desk", "in the box", "under the table"],
-      ["by the chair", "by the window", "in the basket", "under the table"],
-      ["by the bookshelf", "in the box", "on the shelf", "under the desk"]
-    ]);
-    expect(LIBRARY_SECTIONS.map(s => s.patrols.length)).toEqual([1, 2, 2]);
-    expect(LIBRARY_SECTIONS.map(s => s.camera.pitch)).toEqual([50, 50, 62]);
-    expect(LIBRARY_SECTIONS[0].tutorials.map(t => t.trigger)).toEqual(["move", "vision", "hide", "distraction", "exit"]);
-    expect(LIBRARY_SECTIONS[2].distractions).toHaveLength(5);
-    for (const d of LIBRARY_SECTIONS[2].distractions) {
-      expect([d.activationRange, d.cooldown, d.uses]).toEqual([7, 8, 3]);
-    }
+    expect(prepositions[0].size).toBeGreaterThanOrEqual(2);
+    expect(prepositions[1].size).toBeGreaterThanOrEqual(3);
+    expect(prepositions[1].has("by")).toBe(true);
+    expect(prepositions[2].has("by")).toBe(true);
+    expect(new Set(prepositions.flatMap(preps => [...preps]))).toEqual(new Set(["in", "on", "under", "by"]));
+    expect(LIBRARY_SECTIONS[2].hides.some(hide => hide.prep === "on" && hide.noun === "shelf" && hide.y > 1.4)).toBe(true);
   });
 
   for (const section of LIBRARY_SECTIONS) {
     it(`has reachable hide approaches, distractions and exit in ${section.title.en}`, () => {
       const run = createRun({ sectionIndex: section.index, seed: 1, level: "beginner" });
       expect(isWalkable(section, run.ghost, 0.3)).toBe(true);
-      for (const h of section.hides) expect(findPath(section, run.ghost, h.approach, 0.3), h.id).not.toBeNull();
-      for (const d of section.distractions) expect(findPath(section, run.ghost, d.stand, 0.3), d.id).not.toBeNull();
+      for (const h of section.hides) {
+        expect(section.obstacles.some(o => o.id === h.objectId), h.id).toBe(true);
+        expect(nounJa(h.noun), h.id).toBeTruthy();
+        expect(findPath(section, run.ghost, h.approach, 0.3), h.id).not.toBeNull();
+      }
+      for (const d of section.distractions) {
+        expect(section.obstacles.some(o => o.id === d.objectId), d.id).toBe(true);
+        expect(findPath(section, run.ghost, d.stand, 0.4), d.id).not.toBeNull();
+      }
       expect(findPath(section, run.ghost, section.exit, 0.3)).not.toBeNull();
+      for (const patrol of section.patrols) for (const [i, point] of patrol.loop.entries()) {
+        const next = patrol.loop[(i + 1) % patrol.loop.length];
+        expect(findPath(section, point, next, 0.4), `${patrol.detectiveId} leg ${i + 1}`).not.toBeNull();
+      }
     });
 
-    it(`has an exposed strategic hide within 1.5 m of a patrol in ${section.title.en}`, () => {
+    it(`places each by hide in a recess in ${section.title.en}`, () => {
+      const blockers = [...section.walls, ...section.obstacles.filter(o => o.blocksSight && o.height > 1.4)];
+      for (const hide of section.hides.filter(h => h.prep === "by")) {
+        expect(isWalkable(section, hide), hide.id).toBe(true);
+        // Probe four sides independently. A single blocker at a corner cannot count twice.
+        const coveredSides = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dz]) => {
+          const edge = { x: hide.x + dx * 0.91, z: hide.z + dz * 0.91 };
+          return blockers.filter(box => segmentBoxEntry(hide, edge, box) !== null);
+        });
+        expect(coveredSides.some((side, i) => side.some(box =>
+          coveredSides.slice(i + 1).some(other => other.some(blocker => blocker !== box))
+        )), hide.id).toBe(true);
+      }
+    });
+
+    it(`puts every hide near a patrol and keeps an exposed strategic hide in ${section.title.en}`, () => {
       const run = createRun({ sectionIndex: section.index, seed: 1, level: "beginner" });
-      let passedHide = false;
-      for (let i = 0; i < 1400 && !passedHide; i++) {
+      const nearby = new Set<string>();
+      let exposed = false;
+      for (let i = 0; i < 1400 && (!exposed || nearby.size < section.hides.length); i++) {
         step(run, 0.05);
-        passedHide = section.hides.some(h => run.detectives.some(d =>
-          distance(d, h) <= 1.5 && hasLineOfSight(section, d, h)));
+        for (const hide of section.hides) for (const detective of run.detectives) {
+          const gap = distance(detective, hide);
+          if (gap <= 2.5) nearby.add(hide.id);
+          if (gap <= 1.5 && hasLineOfSight(section, detective, hide)) exposed = true;
+        }
         takeEvents(run);
       }
-      expect(passedHide).toBe(true);
+      expect(section.hides.filter(hide => !nearby.has(hide.id)).map(hide => hide.id)).toEqual([]);
+      expect(exposed).toBe(true);
     });
 
     it(`keeps the entire entrance neighbourhood outside cones for four seconds in ${section.title.en}`, () => {

@@ -5,8 +5,8 @@ import { concealment } from "./hiding";
 import type { Hide, RunState } from "./types";
 
 const make = (sectionIndex = 1) => createRun({ sectionIndex, seed: 42, level: "standard" });
-function open(run: RunState, prep = "under") {
-  const hide = run.section.hides.find(h => h.prep === prep)!;
+function open(run: RunState, id = "in-box") {
+  const hide = run.section.hides.find(h => h.id === id)!;
   run.ghost.x = hide.approach.x; run.ghost.z = hide.approach.z;
   expect(requestHide(run, hide.id)).toEqual({ ok: true });
   expect(run.english?.hideId).toBe(hide.id);
@@ -15,13 +15,13 @@ function open(run: RunState, prep = "under") {
 
 describe("Escape English and hiding", () => {
   it.each(["under", "under the table", "I'm under the table", "I am under the table"])("accepts %s", answer => {
-    const run = make(); open(run);
+    const run = make(2); open(run, "under-table-west");
     expect(answerEnglish(run, [answer])).toEqual({ ok: true });
     expect(run.ghost.hidden).not.toBeNull();
     expect(run.stats.firstTryAccuracy).toBe(1);
   });
   it("keeps ranked alternatives and first-wrong noun help, with unlimited free attempts", () => {
-    const run = make(); open(run);
+    const run = make(2); open(run, "under-table-west");
     expect(answerEnglish(run, ["on", "under"])).toEqual({ ok: false, reason: "try again" });
     expect(run.english?.showJapaneseNoun).toBe(true);
     expect(answerEnglish(run, ["in on under by"]).ok).toBe(false);
@@ -54,13 +54,13 @@ describe("Escape English and hiding", () => {
     expect(run.ghost).toMatchObject({ x: hide.approach.x, z: hide.approach.z, hidden: null });
   });
   it("can reserve a different hide or walk to a haunt while inside solid furniture", () => {
-    const run = make(); const first = open(run); answerEnglish(run, [first.prep]);
+    const run = make(2); const first = open(run, "under-table-west"); answerEnglish(run, [first.prep]);
     const target = run.section.hides.find(h => h.prep === "in")!;
     expect(requestHide(run, target.id).ok).toBe(true);
     expect(run.ghost.hidden).toBeNull();
     expect(run.ghost.pendingHide).toBe(target.id);
     cancelHide(run);
-    const second = open(run); answerEnglish(run, [second.prep]);
+    const second = open(run, "under-table-west"); answerEnglish(run, [second.prep]);
     expect(activate(run, run.section.distractions[0].id).ok).toBe(true);
     expect(run.ghost.hidden).toBeNull();
     expect(run.ghost.pendingActivation).not.toBeNull();
@@ -86,8 +86,8 @@ describe("Escape English and hiding", () => {
     expect(takeEvents(run).some(e => e.type === "flushedOut")).toBe(true);
     step(run, 1.45); expect(run.status).toBe("playing");
     step(run, 0.05); expect(d.mode).toBe("pursue");
-    const other = make(); open(other); other.detectives[0].meter = 0.3;
-    answerEnglish(other, ["under"]); step(other, 0.5);
+    const other = make(); const otherHide = open(other); other.detectives[0].meter = 0.3;
+    answerEnglish(other, [otherHide.prep]); step(other, 0.5);
     expect(other.detectives[0].meter).toBe(0);
   });
 });
@@ -148,7 +148,7 @@ describe("Escape run checkpoints and replay", () => {
       expect(clone).toEqual(state);
     };
     expect(moveTo(run, { x: -6, z: -2 }).ok).toBe(true); step(run, 0.1); replay(run);
-    open(run); replay(run); answerEnglish(run, ["under"]); replay(run);
+    const hide = open(run); replay(run); answerEnglish(run, [hide.prep]); replay(run);
     leaveHide(run);
     const def = run.section.distractions[0]; const obj = run.section.obstacles.find(o => o.id === def.objectId)!;
     run.ghost.x = obj.x; run.ghost.z = obj.z;
@@ -156,6 +156,10 @@ describe("Escape run checkpoints and replay", () => {
   });
   it("is independent of render dt chunking and drains command events exactly once", () => {
     const a = make(), b = make();
+    for (const run of [a, b]) {
+      const hide = open(run);
+      answerEnglish(run, [hide.prep]);
+    }
     setMoveInput(a, { x: 1, z: 0 }); setMoveInput(b, { x: 1, z: 0 });
     step(a, 0.5); for (let i = 0; i < 10; i++) step(b, 0.05);
     expect(a).toEqual(b);
